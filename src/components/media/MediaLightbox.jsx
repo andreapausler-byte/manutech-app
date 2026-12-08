@@ -228,6 +228,7 @@ export default function MediaLightbox({ images, initialIndex = 0, onClose }) {
 
           <button
             onClick={onClose}
+            aria-label="Chiudi"
             className="w-11 h-11 rounded-full bg-white/10 flex items-center justify-center active:bg-white/20"
           >
             <X size={22} className="text-white" />

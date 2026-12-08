@@ -1,15 +1,15 @@
 /**
- * MachineDocsTab — Documenti e scheda tecnica
+ * MachineDocsTab — Targhetta e documenti
  *
  * Manuale, schemi, dichiarazione CE: quello che serve avere in mano
- * davanti alla macchina. In cima la scheda tecnica, che prima stava
- * spalmata nell'intestazione e non ci stava più.
+ * davanti alla macchina. In cima la targhetta (`NameplateCard`):
+ * costruttore, matricola, anno, dati di targa e la foto da ingrandire.
+ * Fino alla v5.39 stava in fondo come «Scheda tecnica», sotto i file, e
+ * con quattro PDF non si vedeva.
  *
  * Le foto promosse in galleria vivono in `machines.attachments` come
  * categoria `foto`: qui sono escluse, perché sotto questo elenco la
  * scheda macchina mostra già la galleria (v5.38, il tab Foto non c'è più).
- * La foto della targhetta invece compare nella scheda tecnica: è lì che
- * si cercano matricola e dati di targa.
  *
  * v5.38 — I file sono in ordine di urgenza davanti alla macchina: prima
  * gli schemi elettrici, poi i manuali, poi il resto. Con più di tre file
@@ -29,6 +29,7 @@ import { FileText, Image as ImageIcon, Film, ExternalLink, Zap } from 'lucide-re
 import { timeAgo } from '../../lib/constants'
 import { categoryLabel } from '../../lib/machineDocCategories'
 import { TabHeading, TabEmptyFrame } from './MachineTabParts'
+import NameplateCard from './NameplateCard'
 import { padX, padRow } from './machineTabs'
 import { EmptyState } from '../ui'
 import { useHaptic } from '../../hooks/useHaptic'
@@ -49,7 +50,7 @@ const TYPE_META = {
   video: { icon: Film, color: '#3ddc84' },
 }
 
-export default function MachineDocsTab({ machine, attachments, canUpload = false }) {
+export default function MachineDocsTab({ machine, attachments, canUpload = false, onEditMachine = null }) {
   const haptic = useHaptic()
   const [cat, setCat] = useState(null)
 
@@ -68,17 +69,9 @@ export default function MachineDocsTab({ machine, attachments, canUpload = false
   const showChips = allDocuments.length > 3 && folders.length > 1
   const documents = cat ? allDocuments.filter(a => (a.category || 'altro') === cat) : allDocuments
 
-  const specs = [
-    ['Reparto', machine.department],
-    ['Costruttore', machine.manufacturer],
-    ['Modello', machine.model],
-    ['Matricola', machine.serial_number],
-    ['Anno', machine.year],
-    ['Dati di targa', machine.nameplate?.text],
-  ].filter(([, value]) => value)
-
   return (
     <div>
+      <NameplateCard machine={machine} onEdit={onEditMachine} />
       {documents.length === 0 ? (
         <>
           <TabEmptyFrame>
@@ -117,7 +110,7 @@ export default function MachineDocsTab({ machine, attachments, canUpload = false
             </div>
           )}
           <TabHeading>
-            {documents.length} file{cat ? ` · ${categoryLabel(cat)}` : ''}
+            Documenti · {documents.length}{cat ? ` · ${categoryLabel(cat)}` : ''}
           </TabHeading>
           {documents.map((a, i) => {
             const meta = a.category === 'schema_elettrico'
@@ -172,38 +165,6 @@ export default function MachineDocsTab({ machine, attachments, canUpload = false
             )
           })}
           <div className="border-b" style={{ borderColor: 'var(--color-border-subtle)' }} />
-        </>
-      )}
-
-      {(specs.length > 0 || machine.nameplate?.photo_url) && (
-        <>
-          <TabHeading>Scheda tecnica</TabHeading>
-          <div
-            className="rounded-2xl overflow-hidden card-elevated divide-y"
-            style={{ margin: '0 4vw', borderColor: 'var(--color-border-subtle)' }}
-          >
-            {machine.nameplate?.photo_url && (
-              <div className="flex items-center gap-[4vw]" style={{ ...padX, ...padRow }}>
-                <span className="font-mono text-[11px] uppercase tracking-wider text-faint w-[26vw] max-w-[110px] shrink-0">
-                  Targhetta
-                </span>
-                <a href={machine.nameplate.photo_url} target="_blank" rel="noopener"
-                  aria-label={`Foto della targhetta di ${machine.name}`}
-                  className="block rounded-xl overflow-hidden press-scale"
-                  style={{ width: 140, height: 105, background: 'var(--color-surface-2)' }}>
-                  <img src={machine.nameplate.photo_url} alt="" loading="lazy" className="w-full h-full object-cover" />
-                </a>
-              </div>
-            )}
-            {specs.map(([label, value]) => (
-              <div key={label} className="flex items-start gap-[4vw]" style={{ ...padX, ...padRow }}>
-                <span className="font-mono text-[11px] uppercase tracking-wider text-faint w-[26vw] max-w-[110px] shrink-0">
-                  {label}
-                </span>
-                <span className="flex-1 min-w-0 text-base font-medium text-themed break-words">{value}</span>
-              </div>
-            ))}
-          </div>
         </>
       )}
 

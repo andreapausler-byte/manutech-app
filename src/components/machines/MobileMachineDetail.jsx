@@ -478,6 +478,7 @@ export default function MobileMachineDetail({ machine: initialMachine, onBack, o
                 machine={machine}
                 attachments={media.attachments}
                 canUpload={showActions}
+                onEditMachine={canEdit ? () => { haptic.light(); setEditingMachine(true) } : null}
               />
               <TabHeading>
                 Foto e video{!media.loading && media.items.length ? ` · ${media.items.length}` : ''}

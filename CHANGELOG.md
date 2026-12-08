@@ -6,6 +6,26 @@ Il formato segue [Keep a Changelog](https://keepachangelog.com/it/1.1.0/) e il v
 
 ---
 
+## [Unreleased] — v5.40 — Aperta la macchina, la targhetta è la prima cosa che si vede
+
+Nessuna migration.
+
+### Changed
+- **Scheda «Targhetta» in cima al tab Documenti**, il primo che si apre.
+  - La foto della targhetta si tocca e si ingrandisce, con lo zoom.
+  - Accanto alla foto: costruttore, matricola, anno.
+  - Sotto, in una riga sua: il modello, che nelle macchine vere è lungo.
+  - Poi i dati di targa a voci separate («18 kW», «400 V 3N-PE 50 Hz», «Aria 6 bar»…): in una riga sola non si trovava la tensione.
+  - Prima questi dati erano una «Scheda tecnica» sotto l'elenco dei documenti: con quattro PDF finiva fuori schermo, e per leggerli si apriva «Modifica».
+- Una macchina senza dati di targa mostra **«Aggiungi la targhetta»**, che apre il modulo. Se ci sono i dati ma manca la foto, al posto della foto c'è il riquadro «Foto».
+- L'intestazione dell'elenco documenti diventa «Documenti · 4». Il reparto non si ripete più: è già sotto il nome della macchina.
+
+### Note tecniche
+- Nuovo `NameplateCard` (in `MachineDocsTab`). Le voci dei dati di targa si dividono su «·», «•», «;» e a capo, non sulla virgola.
+- `MediaLightbox`: il tasto di chiusura ha `aria-label="Chiudi"`.
+
+---
+
 ## [Unreleased] — v5.39 — La scheda macchina serve a completare la macchina
 
 Nessuna migration: tutto passa dalle RPC già in produzione (`add_machine_attachment`, `create_maintenance_log`).
