@@ -6,6 +6,30 @@ Il formato segue [Keep a Changelog](https://keepachangelog.com/it/1.1.0/) e il v
 
 ---
 
+## [Unreleased] — v5.43 — ManuTech si collega a Claude (server MCP)
+
+Nessuna migration. Va attivato dal pannello Supabase: passi in `docs/MCP-SERVER.md`.
+
+### Added
+- **ManuTech come connettore di Claude.** Da claude.ai, dall'app desktop o da Claude Code si aggiunge il connettore `https://jjrgrkxcnqltlkcnqyoi.supabase.co/functions/v1/mcp`; ognuno entra col proprio account ManuTech e Claude vede e fa quello che la persona vede e fa nell'app.
+  - Tutti i ruoli, in lettura: macchine e scheda completa (targa, gruppi e pezzi, piani con scadenza, documenti, segnalazioni aperte, ultimi interventi), aree, segnalazioni, manutenzioni in scadenza, storico interventi, ricerca documenti.
+  - Tecnici e admin, in scrittura sull'anagrafica: nuova macchina, modifica, gruppi e pezzi, dati di targa, piani di manutenzione, manuali e schede (da link, da file allegato o da file grande fino a 50 MB).
+  - Pensato per caricare una linea nuova: si passano a Claude i documenti del fornitore e lui crea macchine, pezzi, piani e manuali. Prima di creare cerca se esistono già, e rifiuta i doppioni.
+  - Quello che carica un tecnico arriva all'admin in «Dal campo, da rivedere», come dal telefono.
+  - Segnalazioni in sola lettura, nessuna eliminazione.
+- **Pagina «Collegare Claude a ManuTech?»** (`/oauth/consent`): dice chi sei, cosa potrà fare l'app che si collega col tuo ruolo e cosa no; Consenti o Rifiuta. Se non sei entrato chiede prima email e password; c'è «Non sei tu? Esci ed entra con un altro account».
+
+### Note tecniche
+- `supabase/functions/mcp/`: Edge Function con `@supabase/server` (`withOAuthProtectedResource`, `withSupabase({ auth: 'user' })`) e `@modelcontextprotocol/server` (`createMcpHandler`, un server per richiesta, senza sessione). Ogni query usa il token dell'utente: valgono le RLS. 16 strumenti (9 di lettura, 7 di scrittura registrati solo per tecnico e admin).
+- Scritture tramite le RPC dell'app (`create_machine_component`, `create_maintenance_plan`, `add_machine_attachment`); profilo e ruolo da `resolve_my_profile`, che rifiuta account sospesi o non approvati (403).
+- Download dei link: solo `https` verso host pubblici, niente pagine HTML al posto del file, 50 MB al massimo; i link di condivisione di Google Drive diventano download diretti.
+- `supabase/config.toml`: `[functions.mcp] verify_jwt = false` (la scoperta OAuth arriva senza token; il token lo verifica la funzione sulle chiavi JWKS).
+- `src/components/layout/OAuthConsentPage.jsx` + route in `App.jsx` (`supabase.auth.oauth.getAuthorizationDetails` / `approveAuthorization` / `denyAuthorization`).
+- Test: `supabase/functions/mcp/lib.test.ts` (`deno test`).
+- Decisione: `docs/decisions/ADR-013-mcp-server.md`.
+
+---
+
 ## [Unreleased] — v5.42 — Icone nuove: si capisce prima di leggere
 
 Nessuna migration.

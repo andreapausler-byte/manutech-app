@@ -23,3 +23,9 @@ verify_jwt = false
 # Il POST è protetto dentro la funzione, che accetta solo la chiave del
 # trigger. Senza questa voce, ogni deploy dal workflow riaccende il check.
 verify_jwt = false
+
+[functions.mcp]
+# Server MCP (v5.43). La richiesta di scoperta OAuth arriva senza token e
+# deve passare il gateway: il JWT lo verifica `withSupabase({ auth: 'user' })`
+# dentro la funzione, sulle chiavi asimmetriche del progetto (JWKS).
+verify_jwt = false
