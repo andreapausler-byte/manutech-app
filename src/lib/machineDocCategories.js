@@ -2,7 +2,7 @@
  * Le cartelle documentali di un macchinario.
  *
  * `id` è il valore che finisce in `attachment.category`, ed è la stessa
- * whitelist che la RPC `add_machine_attachment` (migration 061) applica
+ * whitelist che la RPC `add_machine_attachment` (migration 071) applica
  * lato server: aggiungere una voce qui senza aggiungerla anche là
  * produce upload rifiutati con "Categoria non ammessa".
  *
@@ -12,7 +12,9 @@
 
 export const MACHINE_DOC_CATEGORIES = [
   { id: 'foto', label: 'Galleria Foto', desc: 'Foto, targhette, dettagli installazione', uploadType: 'image' },
-  { id: 'scheda_tecnica', label: 'Schede Tecniche', desc: 'Datasheet, schemi elettrici, P&ID', uploadType: 'pdf' },
+  { id: 'scheda_tecnica', label: 'Schede Tecniche', desc: 'Datasheet, P&ID, dati di targa', uploadType: 'pdf' },
+  // v5.38 — Il documento più cercato davanti al quadro: cartella sua.
+  { id: 'schema_elettrico', label: 'Schemi Elettrici', desc: 'Quadri, morsettiere, PLC', uploadType: 'pdf' },
   { id: 'manuale_uso', label: "Istruzioni d'Uso", desc: 'Avvio, arresto, funzionamento', uploadType: 'pdf' },
   { id: 'manuale_manutenzione', label: 'Manutenzione', desc: 'Procedure preventive e CIP', uploadType: 'pdf' },
   { id: 'intervento_esterno', label: 'Ditta Esterna', desc: 'Rapporti tecnici esterni e fornitori', uploadType: 'pdf' },
@@ -25,7 +27,7 @@ export const MACHINE_DOC_CATEGORY_BY_ID = Object.fromEntries(
 )
 
 // Le cartelle in cui si carica dal campo: tutte tranne le foto, che
-// hanno il loro tasto nel tab Foto.
+// hanno il loro tasto «Scatta» nella galleria.
 export const FIELD_DOC_CATEGORIES = MACHINE_DOC_CATEGORIES.filter(c => c.id !== 'foto')
 
 export const categoryLabel = (id) => MACHINE_DOC_CATEGORY_BY_ID[id]?.label || id

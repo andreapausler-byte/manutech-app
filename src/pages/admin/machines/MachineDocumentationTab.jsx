@@ -5,7 +5,7 @@ import {
   ShieldCheck, Sparkles, Loader2, FileSignature,
   Search, Folder, Upload, MessageCircle,
   Star, LayoutGrid, List, Download,
-  AlertTriangle, CalendarClock, Play, Package,
+  AlertTriangle, CalendarClock, Play, Package, Zap,
 } from 'lucide-react'
 import { db } from '../../../lib/supabase'
 import { timeAgo, formatDate } from '../../../lib/constants'
@@ -30,6 +30,7 @@ const COMPONENT_CYAN = '#22d3ee'
 const CATEGORY_LOOK = {
   foto: { icon: ImageIcon, frontColor: '#5b8eff', backColor: '#3b6ad9' },
   scheda_tecnica: { icon: FileText, frontColor: '#e0a82e', backColor: '#b58220' },
+  schema_elettrico: { icon: Zap, frontColor: '#facc15', backColor: '#b8930b' },
   manuale_uso: { icon: BookOpen, frontColor: '#3ddc84', backColor: '#2aa564',
     instructionsField: 'usage_instructions', instructionsPlaceholder: "Aggiungi istruzioni d'uso..." },
   manuale_manutenzione: { icon: Wrench, frontColor: '#ff8a3d', backColor: '#cc5e1d',

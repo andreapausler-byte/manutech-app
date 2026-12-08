@@ -2,7 +2,8 @@
  * QRScanner — Scanner QR per identificazione macchinario
  * 
  * Usa la fotocamera per leggere QR code sui macchinari.
- * Supporta QR con testo semplice (nome macchina) o JSON ({id, name}).
+ * Supporta il link della macchina (v5.38, `/machines/<id>`), il JSON
+ * delle etichette vecchie ({id, name}) e il testo semplice (nome).
  * Si chiude automaticamente dopo una scansione riuscita.
  * 
  * Uso:
@@ -12,6 +13,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useHaptic } from '../../hooks/useHaptic'
 import { X, QrCode, Flashlight, SwitchCamera } from 'lucide-react'
+import { parseMachineQR } from '../../lib/machineLink'
 
 export default function QRScanner({ onScan, onClose, machines = [] }) {
   const scannerRef = useRef(null)
@@ -71,19 +73,17 @@ export default function QRScanner({ onScan, onClose, machines = [] }) {
   const handleScan = (decodedText) => {
     haptic.success()
 
-    // Tenta di parsare come JSON
+    // Link della macchina, JSON vecchio o id: il nome lo dà il catalogo,
+    // perché il link non lo contiene (e un nome stampato può essere vecchio).
     let machineData = null
-    try {
-      const parsed = JSON.parse(decodedText)
-      if (parsed.name || parsed.id) {
-        machineData = {
-          name: parsed.name || '',
-          id: parsed.id || '',
-          raw: decodedText,
-        }
+    const parsed = parseMachineQR(decodedText)
+    if (parsed) {
+      const match = parsed.id ? machines.find(m => m.id === parsed.id) : null
+      machineData = {
+        name: match?.name || parsed.name || '',
+        id: parsed.id || match?.id || '',
+        raw: decodedText,
       }
-    } catch {
-      // Non è JSON — tratta come testo semplice (nome macchina)
     }
 
     if (!machineData) {

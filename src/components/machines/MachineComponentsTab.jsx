@@ -6,10 +6,20 @@
  * cose — guardare com'era, dire che si è rotto, dire cosa si è fatto — e
  * ognuna deve stare a un tap dal nome del pezzo.
  *
- * Due livelli: elenco → scheda del pezzo. La scheda sostituisce l'elenco
- * dentro il tab invece di aprire una schermata nuova, così l'intestazione
- * della macchina resta visibile: chi guarda sa sempre di quale impianto
- * è quella pompa.
+ * Elenco → scheda del pezzo. La scheda sostituisce l'elenco dentro il tab
+ * invece di aprire una schermata nuova, così l'intestazione della
+ * macchina resta visibile: chi guarda sa sempre di quale impianto è
+ * quella pompa.
+ *
+ * v5.38 — pezzi dentro i pezzi (migration 071): l'elenco è un albero a
+ * due livelli, Riempitrice → Valvola di riempimento. Per il tecnico sono
+ * tutti "pezzi", alcuni con altri pezzi dentro: niente "gruppi". Tecnici
+ * e admin aggiungono e correggono pezzi da qui e creano i piani del
+ * pezzo; l'admin li rivede dopo, dalla console (qui non si vede).
+ *
+ * Nella scheda del pezzo prima le quattro azioni (a griglia), poi quello
+ * che si viene a cercare: i pezzi dentro, i documenti, le foto. Storia,
+ * piani e scheda tecnica dopo.
  *
  * I file caricati da qui NON escono dalla macchina (ADR-012): finiscono
  * in `machines.attachments` con l'etichetta del pezzo, quindi restano
@@ -23,12 +33,13 @@ import { useMemo, useState } from 'react'
 import {
   Package, ChevronRight, ArrowLeft, Camera, FilePlus, Wrench,
   AlertTriangle, FileText, ExternalLink, Image as ImageIcon, Clock,
+  Layers, Plus, Pencil, CalendarClock,
 } from 'lucide-react'
 import { timeAgo, formatDate, isReportOpen, isTerminalStatus } from '../../lib/constants'
 import { getClosure } from '../../lib/closure'
 import { categoryLabel } from '../../lib/machineDocCategories'
 import { galleryFileName } from '../../lib/mediaFile'
-import { TabHeading, TabActionRow, TabEmptyFrame, CategorySheet } from './MachineTabParts'
+import { TabHeading, TabActionRow, TabEmptyFrame, CategorySheet, ActionGrid } from './MachineTabParts'
 import { padX, padRow } from './machineTabs'
 import { EmptyState } from '../ui'
 import MediaLightbox from '../media/MediaLightbox'
@@ -39,31 +50,45 @@ const CYAN = '#22d3ee'
 // ──────────────────────────────────────────────────────────────
 // Elenco: una riga per pezzo
 // ──────────────────────────────────────────────────────────────
-function ComponentRow({ component, files, openReports, onOpen }) {
+function ComponentRow({ component, files, openReports, childCount = 0, nested = false, onOpen }) {
   const subtitle = [component.type, component.manufacturer, component.model]
     .filter(Boolean).join(' · ')
+  const Icon = childCount > 0 ? Layers : Package
 
   return (
     <button
       onClick={onOpen}
-      className="w-full flex items-center gap-[3.5vw] border-t text-left active:bg-surface-2 transition-colors"
-      style={{ ...padX, minHeight: 88, borderColor: 'var(--color-border-subtle)' }}
+      className="relative w-full flex items-center gap-[3.5vw] border-t text-left active:bg-surface-2 transition-colors"
+      style={{
+        paddingLeft: nested ? '10vw' : '4vw', paddingRight: '4vw',
+        minHeight: nested ? 80 : 88, borderColor: 'var(--color-border-subtle)',
+      }}
     >
+      {/* Il filo a sinistra lega i pezzi a quello che li contiene */}
+      {nested && (
+        <span aria-hidden="true" className="absolute"
+          style={{ left: '6vw', top: 0, bottom: 0, width: 2, background: CYAN + '55' }} />
+      )}
       <span
-        className="w-12 h-12 rounded-2xl flex items-center justify-center shrink-0"
-        style={{ background: CYAN + '22' }}
+        className={`${nested ? 'w-10 h-10' : 'w-12 h-12'} rounded-2xl flex items-center justify-center shrink-0`}
+        style={{ background: CYAN + (nested ? '14' : '22') }}
       >
-        <Package size={24} style={{ color: CYAN }} />
+        <Icon size={nested ? 20 : 24} style={{ color: CYAN }} />
       </span>
 
       <span className="flex-1 min-w-0" style={padRow}>
-        <span className="block text-[18px] font-medium text-themed break-words">{component.name}</span>
+        <span className={`block ${nested ? 'text-[17px]' : 'text-[18px]'} font-medium text-themed break-words`}>{component.name}</span>
         {subtitle && (
           <span className="block font-mono text-[11px] uppercase tracking-wider text-faint truncate" style={{ marginTop: 4 }}>
             {subtitle}
           </span>
         )}
-        <span className="flex items-center gap-[3vw]" style={{ marginTop: 6 }}>
+        <span className="flex items-center gap-[3vw] flex-wrap" style={{ marginTop: 6 }}>
+          {childCount > 0 && (
+            <span className="flex items-center gap-1 font-mono text-[11px]" style={{ color: CYAN }}>
+              <Package size={12} /> {childCount} pezz{childCount === 1 ? 'o' : 'i'} dentro
+            </span>
+          )}
           {openReports > 0 && (
             <span className="flex items-center gap-1 font-mono text-[11px]" style={{ color: '#ffaa2c' }}>
               <AlertTriangle size={12} /> {openReports} aperte
@@ -86,7 +111,9 @@ function ComponentRow({ component, files, openReports, onOpen }) {
 // ──────────────────────────────────────────────────────────────
 function ComponentDetail({
   component, machine, files, reports, logs, canLogWork, uploading,
-  onBack, onCapture, onUploadDoc, onRegisterWork, onReport, onViewReport,
+  parent, pieces = [], plans = [], canEdit = false, childInfo,
+  onBack, onOpenChild, onCapture, onUploadDoc, onRegisterWork, onReport, onViewReport,
+  onEdit, onAddChild, onNewPlan,
 }) {
   const haptic = useHaptic()
   const [picking, setPicking] = useState(false)
@@ -100,105 +127,83 @@ function ComponentDetail({
     ['Modello', component.model],
     ['Matricola', component.serial_number],
     ['Anno', component.year],
+    ['Dati di targa', component.nameplate?.text],
   ].filter(([, value]) => value)
 
   return (
     <div>
-      {/* Torna all'elenco — riga piena, non una freccia da centrare col dito */}
+      {/* Torna su di un livello — riga piena, non una freccia da centrare
+          col dito. Da un pezzo dentro un altro si torna a quello. */}
       <button
         onClick={() => { haptic.light(); onBack() }}
         className="w-full flex items-center gap-[3vw] border-b active:bg-surface-2 transition-colors"
         style={{ ...padX, minHeight: 60, borderColor: 'var(--color-border-subtle)' }}
       >
         <ArrowLeft size={20} className="text-muted shrink-0" />
-        <span className="font-mono text-[12px] uppercase tracking-wider text-muted">Tutti i pezzi</span>
+        <span className="font-mono text-[12px] uppercase tracking-wider text-muted truncate">
+          {parent ? parent.name : 'Tutti i pezzi'}
+        </span>
       </button>
 
       {/* Intestazione del pezzo */}
       <div className="flex items-center gap-[3.5vw]" style={{ ...padX, paddingTop: '4vw', paddingBottom: '3vw' }}>
         <span className="w-14 h-14 rounded-2xl flex items-center justify-center shrink-0" style={{ background: CYAN + '22' }}>
-          <Package size={28} style={{ color: CYAN }} />
+          {pieces.length > 0
+            ? <Layers size={28} style={{ color: CYAN }} />
+            : <Package size={28} style={{ color: CYAN }} />}
         </span>
         <span className="flex-1 min-w-0">
           <span className="block text-[22px] font-bold text-themed break-words leading-tight">{component.name}</span>
-          {component.type && (
-            <span className="block font-mono text-[11px] uppercase tracking-wider" style={{ marginTop: 4, color: CYAN }}>
-              {component.type}
+          {(parent || component.type) && (
+            <span className="block font-mono text-[11px] uppercase tracking-wider truncate" style={{ marginTop: 4, color: CYAN }}>
+              {[parent ? `dentro ${parent.name}` : null, component.type].filter(Boolean).join(' · ')}
             </span>
           )}
         </span>
+        {canEdit && (
+          <button
+            onClick={() => { haptic.light(); onEdit?.(component) }}
+            aria-label={`Modifica ${component.name}`}
+            className="w-[56px] h-[56px] rounded-2xl flex items-center justify-center bg-surface-2 active:bg-surface-3 shrink-0"
+          >
+            <Pencil size={22} className="text-muted" />
+          </button>
+        )}
       </div>
 
-      {/* Azioni: quello per cui si apre la scheda di un pezzo */}
-      <TabActionRow
-        icon={Camera}
-        label={uploading ? 'Carico…' : 'Scatta foto'}
-        onClick={() => { if (!uploading) onCapture(component) }}
-      />
-      <TabActionRow
-        icon={FilePlus}
-        label="Carica documento"
-        onClick={() => { haptic.light(); setPicking(true) }}
-      />
-      {canLogWork && (
-        <TabActionRow
-          icon={Wrench}
-          label="Registra intervento"
-          tone="#3ddc84"
-          onClick={() => { haptic.light(); onRegisterWork(component) }}
-        />
-      )}
-      <TabActionRow
-        icon={AlertTriangle}
-        label="Segnala guasto sul pezzo"
-        tone="#ffaa2c"
-        onClick={() => { haptic.medium(); onReport(component) }}
-      />
+      {/* Le azioni per cui si apre la scheda di un pezzo */}
+      <ActionGrid actions={[
+        { icon: Camera, label: uploading ? 'Carico…' : 'Scatta foto', tone: '#a78bfa', disabled: uploading,
+          onClick: () => onCapture(component) },
+        { icon: FilePlus, label: 'Carica file', tone: CYAN,
+          onClick: () => { haptic.light(); setPicking(true) } },
+        ...(canLogWork ? [{ icon: Wrench, label: 'Registra intervento', tone: '#3ddc84',
+          onClick: () => { haptic.light(); onRegisterWork(component) } }] : []),
+        { icon: AlertTriangle, label: 'Segnala guasto', tone: '#ffaa2c',
+          onClick: () => { haptic.medium(); onReport(component) } },
+      ]} />
 
-      {/* Scheda tecnica */}
-      {specs.length > 0 && (
+      {/* Pezzi dentro: solo al primo livello (071, due livelli) */}
+      {!parent && pieces.length > 0 && (
         <>
-          <TabHeading>Scheda tecnica</TabHeading>
-          <div className="border-t" style={{ borderColor: 'var(--color-border-subtle)' }}>
-            {specs.map(([label, value]) => (
-              <div key={label} className="flex items-center gap-[4vw] border-b"
-                style={{ ...padX, ...padRow, borderColor: 'var(--color-border-subtle)' }}>
-                <span className="font-mono text-[11px] uppercase tracking-wider text-faint" style={{ minWidth: '32vw' }}>
-                  {label}
-                </span>
-                <span className="flex-1 text-[17px] text-themed break-words">{value}</span>
-              </div>
-            ))}
-          </div>
-        </>
-      )}
-
-      {component.notes && (
-        <>
-          <TabHeading>Note</TabHeading>
-          <p className="text-[16px] text-secondary leading-relaxed" style={{ ...padX, paddingBottom: '4vw' }}>
-            {component.notes}
-          </p>
-        </>
-      )}
-
-      {/* Foto del pezzo */}
-      {photos.length > 0 && (
-        <>
-          <TabHeading>{photos.length} foto</TabHeading>
-          <div className="grid grid-cols-3 gap-[2vw]" style={{ ...padX, paddingBottom: '4vw' }}>
-            {photos.map((f, i) => (
-              <button
-                key={f.url || i}
-                onClick={() => { haptic.light(); setLightbox(i) }}
-                aria-label={`Apri ${f.name || 'foto'}`}
-                className="aspect-square rounded-xl overflow-hidden press-scale"
-                style={{ background: 'var(--color-surface-2)' }}
-              >
-                <img src={f.thumb_url || f.url} alt="" loading="lazy" className="w-full h-full object-cover" />
-              </button>
-            ))}
-          </div>
+          <TabHeading>{pieces.length} pezz{pieces.length === 1 ? 'o' : 'i'} dentro</TabHeading>
+          {pieces.map(c => (
+            <ComponentRow
+              key={c.id}
+              component={c}
+              files={childInfo?.(c.id).files || 0}
+              openReports={childInfo?.(c.id).openReports || 0}
+              nested
+              onOpen={() => { haptic.light(); onOpenChild(c.id) }}
+            />
+          ))}
+          {canEdit && (
+            <TabActionRow
+              icon={Plus}
+              label="Aggiungi pezzo dentro"
+              onClick={() => { haptic.light(); onAddChild?.(component) }}
+            />
+          )}
         </>
       )}
 
@@ -225,6 +230,26 @@ function ComponentDetail({
               </a>
             </div>
           ))}
+        </>
+      )}
+
+      {/* Foto del pezzo */}
+      {photos.length > 0 && (
+        <>
+          <TabHeading>{photos.length} foto</TabHeading>
+          <div className="grid grid-cols-3 gap-[2vw]" style={{ ...padX, paddingBottom: '4vw' }}>
+            {photos.map((f, i) => (
+              <button
+                key={f.url || i}
+                onClick={() => { haptic.light(); setLightbox(i) }}
+                aria-label={`Apri ${f.name || 'foto'}`}
+                className="aspect-square rounded-xl overflow-hidden press-scale"
+                style={{ background: 'var(--color-surface-2)' }}
+              >
+                <img src={f.thumb_url || f.url} alt="" loading="lazy" className="w-full h-full object-cover" />
+              </button>
+            ))}
+          </div>
         </>
       )}
 
@@ -298,6 +323,87 @@ function ComponentDetail({
         </>
       )}
 
+      {/* Piani di manutenzione del pezzo */}
+      {(plans.length > 0 || canEdit) && (
+        <>
+          <TabHeading>
+            {plans.length > 0 ? `${plans.length} pian${plans.length === 1 ? 'o' : 'i'} di manutenzione` : 'Piani di manutenzione'}
+          </TabHeading>
+          {plans.map(pl => (
+            <div key={pl.id} className="flex items-center gap-[3.5vw] border-t"
+              style={{ ...padX, minHeight: 72, borderColor: 'var(--color-border-subtle)' }}>
+              <CalendarClock size={20} className="shrink-0" style={{ color: '#3ddc84' }} />
+              <span className="flex-1 min-w-0" style={padRow}>
+                <span className="block text-[17px] text-themed break-words">{pl.name}</span>
+                <span className="block font-mono text-[11px] uppercase tracking-wider text-faint truncate" style={{ marginTop: 4 }}>
+                  Ogni {pl.frequency_days}g · {pl.assigned_to_name || 'Da assegnare'}
+                </span>
+              </span>
+            </div>
+          ))}
+          {canEdit && (
+            <TabActionRow
+              icon={Plus}
+              label="Nuovo piano"
+              tone="#3ddc84"
+              onClick={() => { haptic.light(); onNewPlan?.(component) }}
+            />
+          )}
+        </>
+      )}
+
+      {/* Scheda tecnica, con la foto della targhetta */}
+      {(specs.length > 0 || component.nameplate?.photo_url) && (
+        <>
+          <TabHeading>Scheda tecnica</TabHeading>
+          <div className="border-t" style={{ borderColor: 'var(--color-border-subtle)' }}>
+            {component.nameplate?.photo_url && (
+              <div className="flex items-center gap-[4vw] border-b"
+                style={{ ...padX, ...padRow, borderColor: 'var(--color-border-subtle)' }}>
+                <span className="font-mono text-[11px] uppercase tracking-wider text-faint" style={{ minWidth: '32vw' }}>
+                  Targhetta
+                </span>
+                <a href={component.nameplate.photo_url} target="_blank" rel="noopener"
+                  aria-label={`Foto della targhetta di ${component.name}`}
+                  className="block rounded-xl overflow-hidden press-scale"
+                  style={{ width: 120, height: 90, background: 'var(--color-surface-2)' }}>
+                  <img src={component.nameplate.photo_url} alt="" loading="lazy" className="w-full h-full object-cover" />
+                </a>
+              </div>
+            )}
+            {specs.map(([label, value]) => (
+              <div key={label} className="flex items-center gap-[4vw] border-b"
+                style={{ ...padX, ...padRow, borderColor: 'var(--color-border-subtle)' }}>
+                <span className="font-mono text-[11px] uppercase tracking-wider text-faint" style={{ minWidth: '32vw' }}>
+                  {label}
+                </span>
+                <span className="flex-1 text-[17px] text-themed break-words">{value}</span>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+
+      {component.notes && (
+        <>
+          <TabHeading>Note</TabHeading>
+          <p className="text-[16px] text-secondary leading-relaxed" style={{ ...padX, paddingBottom: '4vw' }}>
+            {component.notes}
+          </p>
+        </>
+      )}
+
+      {/* Un pezzo senza pezzi dentro può riceverne: in fondo, non in mezzo */}
+      {!parent && pieces.length === 0 && canEdit && (
+        <div style={{ marginTop: '6vw' }}>
+          <TabActionRow
+            icon={Plus}
+            label="Aggiungi pezzo dentro"
+            onClick={() => { haptic.light(); onAddChild?.(component) }}
+          />
+        </div>
+      )}
+
       <div style={{ height: '8vw' }} />
 
       {picking && (
@@ -325,10 +431,12 @@ function ComponentDetail({
 
 // ──────────────────────────────────────────────────────────────
 export default function MachineComponentsTab({
-  machine, components = [], attachments, reports = [], logs = [],
-  canLogWork = false, uploading = false,
+  machine, components = [], attachments, reports = [], logs = [], plans = [],
+  canLogWork = false, canEdit = false, uploading = false,
   onCapture, onUploadDoc, onRegisterWork, onReport, onViewReport,
+  onAddComponent, onEditComponent, onNewPlan,
 }) {
+  const haptic = useHaptic()
   const [openId, setOpenId] = useState(null)
 
   const files = useMemo(() => attachments || machine?.attachments || [], [attachments, machine?.attachments])
@@ -360,53 +468,108 @@ export default function MachineComponentsTab({
     return map
   }, [logs])
 
+  // Albero a due livelli. Un pezzo dentro un pezzo che non c'è (non
+  // dovrebbe succedere: ON DELETE SET NULL) sale al primo livello.
+  const { top, childrenOf } = useMemo(() => {
+    const ids = new Set(components.map(c => c.id))
+    const kids = {}
+    const roots = []
+    for (const c of components) {
+      if (c.parent_id && ids.has(c.parent_id)) (kids[c.parent_id] = kids[c.parent_id] || []).push(c)
+      else roots.push(c)
+    }
+    return { top: roots, childrenOf: kids }
+  }, [components])
+
+  const infoOf = (id) => ({
+    files: (filesByComponent[id] || []).length,
+    openReports: (reportsByComponent[id] || []).filter(isReportOpen).length,
+  })
+
   if (components.length === 0) {
     return (
-      <TabEmptyFrame>
-        <EmptyState
-          icon={<Package size={44} style={{ margin: '0 auto' }} className="text-faint" />}
-          title="Nessun pezzo registrato"
-          subtitle="Pompe, motori, quadri: quando l'ufficio li registra, qui trovi la loro scheda, i loro documenti e le loro segnalazioni."
-        />
-      </TabEmptyFrame>
+      <div>
+        <TabEmptyFrame>
+          <EmptyState
+            icon={<Package size={44} style={{ margin: '0 auto' }} className="text-faint" />}
+            title="Nessun pezzo registrato"
+            subtitle={canEdit
+              ? 'Sciacquatrice, riempitrice, tappatore: aggiungi i pezzi che vedi. Dentro ognuno puoi aggiungerne altri, come le valvole della riempitrice.'
+              : "Pompe, motori, quadri: quando vengono registrati, qui trovi la loro scheda, i loro documenti e le loro segnalazioni."}
+          />
+        </TabEmptyFrame>
+        {canEdit && (
+          <div style={{ marginTop: '6vw' }}>
+            <TabActionRow icon={Plus} label="Aggiungi pezzo"
+              onClick={() => { haptic.light(); onAddComponent?.(null) }} />
+          </div>
+        )}
+      </div>
     )
   }
 
   const open = components.find(c => c.id === openId)
 
   if (open) {
+    const parent = open.parent_id ? components.find(c => c.id === open.parent_id) : null
     return (
       <ComponentDetail
+        key={open.id}
         component={open}
         machine={machine}
+        parent={parent}
+        pieces={childrenOf[open.id] || []}
+        plans={plans.filter(p => p.component_id === open.id)}
         files={filesByComponent[open.id] || []}
         reports={reportsByComponent[open.id] || []}
         logs={logsByComponent[open.id] || []}
         canLogWork={canLogWork}
+        canEdit={canEdit}
         uploading={uploading}
-        onBack={() => setOpenId(null)}
+        childInfo={infoOf}
+        onBack={() => setOpenId(parent ? parent.id : null)}
+        onOpenChild={setOpenId}
         onCapture={onCapture}
         onUploadDoc={onUploadDoc}
         onRegisterWork={onRegisterWork}
         onReport={onReport}
         onViewReport={onViewReport}
+        onEdit={onEditComponent}
+        onAddChild={(c) => onAddComponent?.(c.id)}
+        onNewPlan={onNewPlan}
       />
     )
   }
 
   return (
     <div>
-      <TabHeading>{components.length} pezzi</TabHeading>
-      {components.map(c => (
-        <ComponentRow
-          key={c.id}
-          component={c}
-          files={(filesByComponent[c.id] || []).length}
-          openReports={(reportsByComponent[c.id] || []).filter(isReportOpen).length}
-          onOpen={() => setOpenId(c.id)}
-        />
+      <TabHeading>
+        {components.length} pezz{components.length === 1 ? 'o' : 'i'}
+      </TabHeading>
+      {top.map(c => (
+        <div key={c.id}>
+          <ComponentRow
+            component={c}
+            {...infoOf(c.id)}
+            childCount={(childrenOf[c.id] || []).length}
+            onOpen={() => setOpenId(c.id)}
+          />
+          {(childrenOf[c.id] || []).map(k => (
+            <ComponentRow
+              key={k.id}
+              component={k}
+              {...infoOf(k.id)}
+              nested
+              onOpen={() => setOpenId(k.id)}
+            />
+          ))}
+        </div>
       ))}
       <div className="border-b" style={{ borderColor: 'var(--color-border-subtle)' }} />
+      {canEdit && (
+        <TabActionRow icon={Plus} label="Aggiungi pezzo"
+          onClick={() => { haptic.light(); onAddComponent?.(null) }} />
+      )}
     </div>
   )
 }

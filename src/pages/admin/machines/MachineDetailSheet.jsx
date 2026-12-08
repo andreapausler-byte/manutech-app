@@ -155,6 +155,8 @@ function OverviewTab({
     { label: 'Posizione',      value: sel.location },
     { label: 'Criticità',      value: sel.criticality },
     { label: 'Stato',          value: sel.status },
+    { label: 'Dati di targa',  value: sel.nameplate?.text },
+    { label: 'Aggiunta da',    value: sel.created_by_name ? `${sel.created_by_name}${sel.reviewed_at ? '' : ' · da rivedere'}` : null },
   ].filter(s => s.value != null && s.value !== '')
 
   return (
@@ -455,6 +457,7 @@ function OverviewTab({
 const DOCS_TREE_ITEMS = [
   { id: 'foto', label: 'Galleria Foto', frontColor: '#5b8eff', backColor: '#3b6ad9' },
   { id: 'scheda_tecnica', label: 'Schede Tecniche', frontColor: '#e0a82e', backColor: '#b58220' },
+  { id: 'schema_elettrico', label: 'Schemi Elettrici', frontColor: '#facc15', backColor: '#b8930b' },
   { id: 'manuale_uso', label: "Istruzioni d'Uso", frontColor: '#3ddc84', backColor: '#2aa564' },
   { id: 'manuale_manutenzione', label: 'Manutenzione', frontColor: '#ff8a3d', backColor: '#cc5e1d' },
   { id: 'intervento_esterno', label: 'Ditta Esterna', frontColor: '#8b6ff5', backColor: '#6a52c4' },
@@ -854,6 +857,7 @@ export default function MachineDetailSheet({
                     { icon: Hash, label: 'Serial', value: sel.serial_number },
                     { icon: Calendar, label: 'Anno', value: sel.year },
                     { icon: Building, label: 'Reparto', value: sel.department },
+                    { icon: Hash, label: 'Targa', value: sel.nameplate?.text },
                   ].filter(f => f.value)
                   if (rows.length === 0) {
                     return <p className="text-xs text-faint text-center py-3">Nessun dato tecnico. <button onClick={() => onEdit(sel)} className="text-violet-400 underline">Compila</button></p>

@@ -10,7 +10,7 @@
  *   · Tutte        — il feed completo, per cercare
  *   · In evidenza  — la galleria curata (machines.attachments), per trovare
  *
- * Vive dentro il tab Foto della scheda macchina: il feed arriva dall'alto
+ * Vive in fondo al tab Documenti della scheda macchina: il feed arriva dall'alto
  * (`media`) perché la barra a schede deve contare le foto anche quando il
  * tab è chiuso.
  */

@@ -312,9 +312,11 @@ export function useVoiceCapture({
   }
 
   // Apre la review direttamente senza audio (fallback manuale)
-  const openManual = useCallback(() => {
+  // `initial` precompila il modulo: il QR della macchina (v5.38) apre la
+  // segnalazione con la macchina già scelta.
+  const openManual = useCallback((initial = null) => {
     setTranscription('')
-    setFields(defaultFields)
+    setFields(initial && typeof initial === 'object' && !initial.nativeEvent ? { ...defaultFields, ...initial } : defaultFields)
     setError(null)
     setAudioBlob(null)
     setTranscribing(false)

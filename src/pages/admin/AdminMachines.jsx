@@ -20,6 +20,9 @@ import { useMaintenanceLogEdit } from '../../hooks/useMaintenanceLogEdit'
 import CSVImportModal from './machines/CSVImportModal'
 import ComponentFormModal from './machines/ComponentFormModal'
 import AreaManagerModal from './machines/AreaManagerModal'
+import RegistryReviewPanel from './machines/RegistryReviewPanel'
+import { buildNameplate } from '../../lib/nameplate'
+import { machineUrl } from '../../lib/machineLink'
 import QRCode from 'qrcode'
 import {
   Plus, Cog, Search, SlidersHorizontal,
@@ -80,7 +83,7 @@ export default function AdminMachines({ onOpenAssistant, initialMachineId }) {
   const [components, setComponents] = useState([])
   const [showComponentForm, setShowComponentForm] = useState(false)
   const [editingComponent, setEditingComponent] = useState(null)
-  const [componentForm, setComponentForm] = useState({ name: '', type: '', manufacturer: '', model: '', serial_number: '', year: '', notes: '' })
+  const [componentForm, setComponentForm] = useState({ name: '', type: '', manufacturer: '', model: '', serial_number: '', year: '', notes: '', parent_id: '', nameplate_text: '' })
   const [componentUploading, setComponentUploading] = useState(false)
 
   // Components cache per machine (for card preview)
@@ -136,8 +139,11 @@ export default function AdminMachines({ onOpenAssistant, initialMachineId }) {
   }, [initialMachineId, openedInitial, loading, machines]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── QR ──
+  // Il QR è il link alla scheda (v5.38): la fotocamera del telefono lo
+  // apre senza passare dall'app. Le etichette vecchie (JSON) restano
+  // leggibili dallo scanner interno, vedi lib/machineLink.
   const generateQR = async (machine) => {
-    try { return await QRCode.toDataURL(JSON.stringify({ id: machine.id, name: machine.name }), { width: 400, margin: 2, errorCorrectionLevel: 'H' }) }
+    try { return await QRCode.toDataURL(machineUrl(machine.id), { width: 400, margin: 2, errorCorrectionLevel: 'H' }) }
     catch { return null }
   }
 
@@ -154,7 +160,7 @@ export default function AdminMachines({ onOpenAssistant, initialMachineId }) {
       ctx.fillStyle = '#000'; ctx.font = 'bold 24px Arial'; ctx.textAlign = 'center'
       ctx.fillText(machine.name, 250, 460)
       if (machine.serial_number) { ctx.font = '16px Arial'; ctx.fillStyle = '#666'; ctx.fillText(`S/N: ${machine.serial_number}`, 250, 490) }
-      ctx.font = '14px Arial'; ctx.fillStyle = '#999'; ctx.fillText('ManuTech — Scansiona per scheda tecnica', 250, 530)
+      ctx.font = '14px Arial'; ctx.fillStyle = '#999'; ctx.fillText('ManuTech — Inquadra con la fotocamera: si apre la scheda', 250, 530)
       const link = document.createElement('a'); link.download = `QR-${machine.name.replace(/\s+/g, '-')}.png`; link.href = canvas.toDataURL('image/png'); link.click()
       toast.success('QR scaricato!')
     }
@@ -162,8 +168,8 @@ export default function AdminMachines({ onOpenAssistant, initialMachineId }) {
   }
 
   // ── Detail ──
-  const openDetail = async (machine) => {
-    setSel(machine); setDetailTab('overview')
+  const openDetail = async (machine, tab = 'overview') => {
+    setSel(machine); setDetailTab(tab)
     const [url, p, l, comp] = await Promise.all([generateQR(machine), db.getMaintenancePlans(machine.id), db.getMaintenanceLogs(machine.id), db.getMachineComponents(machine.id)])
     setQrDataUrl(url); setPlans(p); setLogs(l); setComponents(comp)
     const entries = await Promise.all(p.map(plan => db.getLastLogForPlan(plan.id).then(log => [plan.id, log])))
@@ -513,15 +519,21 @@ export default function AdminMachines({ onOpenAssistant, initialMachineId }) {
   // ── Components ──
   const openComponentForm = (comp = null) => {
     setEditingComponent(comp)
-    setComponentForm(comp ? { name: comp.name, type: comp.type || '', manufacturer: comp.manufacturer || '', model: comp.model || '', serial_number: comp.serial_number || '', year: comp.year || '', notes: comp.notes || '' }
-      : { name: '', type: '', manufacturer: '', model: '', serial_number: '', year: '', notes: '' })
+    setComponentForm(comp ? { name: comp.name, type: comp.type || '', manufacturer: comp.manufacturer || '', model: comp.model || '', serial_number: comp.serial_number || '', year: comp.year || '', notes: comp.notes || '', parent_id: comp.parent_id || '', nameplate_text: comp.nameplate?.text || '' }
+      : { name: '', type: '', manufacturer: '', model: '', serial_number: '', year: '', notes: '', parent_id: '', nameplate_text: '' })
     setShowComponentForm(true)
   }
 
   const saveComponent = async () => {
     if (!componentForm.name.trim() || !sel) return
     try {
-      const data = { ...componentForm, year: componentForm.year ? parseInt(componentForm.year) : null, machine_id: sel.id }
+      const { nameplate_text, ...fields } = componentForm
+      const data = { ...fields, year: componentForm.year ? parseInt(componentForm.year) : null, machine_id: sel.id, parent_id: componentForm.parent_id || null }
+      // Gruppo e dati di targa (071) solo se cambiano: correggere il nome
+      // non deve fallire su un database che la 071 non l'ha ancora.
+      const nameplate = buildNameplate(editingComponent?.nameplate, nameplate_text, user)
+      if (nameplate !== (editingComponent?.nameplate || null)) data.nameplate = nameplate
+      if (editingComponent && (editingComponent.parent_id || null) === data.parent_id) delete data.parent_id
       if (editingComponent) { await db.updateMachineComponent(editingComponent.id, data); toast.success('Componente aggiornato') }
       else { await db.createMachineComponent(data); toast.success('Componente aggiunto') }
       setShowComponentForm(false); await refreshDetail()
@@ -872,6 +884,10 @@ export default function AdminMachines({ onOpenAssistant, initialMachineId }) {
         actions={toolbar}
       />
 
+      {!loading && (
+        <RegistryReviewPanel machines={machines} refreshKey={`${machines.length}-${components.length}-${sel?.id || ''}`} onOpenMachine={openDetail} />
+      )}
+
       {loading ? <Spinner /> : machines.length === 0 ? (
         <EmptyState icon="⚙️" title="Nessun macchinario" subtitle="Aggiungi i macchinari" />
       ) : hasAreas ? (
@@ -1013,6 +1029,7 @@ export default function AdminMachines({ onOpenAssistant, initialMachineId }) {
         open={showComponentForm} onClose={() => setShowComponentForm(false)}
         editing={editingComponent} form={componentForm} setForm={setComponentForm}
         onSave={saveComponent}
+        components={components}
       />
     </div>
   )

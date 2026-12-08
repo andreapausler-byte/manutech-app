@@ -4,8 +4,14 @@
  * Fino alla v3 foto, documenti e interventi erano tre accordion in fondo
  * alla pagina, sotto tutte le segnalazioni: davanti alla macchina, per
  * aprire il manuale, l'operatore doveva scorrere otto guasti. Ora sono
- * cinque schede sotto l'intestazione — segnalazioni, foto, documenti,
- * storico, manutenzioni — e nessuna costa più di un tap.
+ * schede sotto l'intestazione e nessuna costa più di un tap.
+ *
+ * v5.38 — quattro schede invece di sei: Documenti (con la scheda tecnica
+ * e le foto), Pezzi, Segnalazioni (con lo storico degli interventi),
+ * Manutenzione. Si apre su Documenti: chi arriva col QR cerca lo schema o
+ * il manuale; per segnalare ci sono i due tasti grandi in fondo.
+ * Chi ha aggiunto la macchina e se è "da rivedere" qui non si vede: è
+ * una cosa dell'admin, che la vede in console.
  *
  * Layout: intestazione fissa → barra a schede fissa → contenuto che
  * scorre → barra azioni fissa (Rapido / Segnala).
@@ -21,7 +27,8 @@ import { db } from '../../lib/supabase'
 import { timeAgo, isReportOpen, isTerminalStatus } from '../../lib/constants'
 import { getTrafficLight } from '../../lib/maintenanceStatus'
 import { hasPdfMedia, hasPhotoMedia } from '../../lib/logMedia'
-import { padX } from './machineTabs'
+import { padX, DEFAULT_MACHINE_TAB } from './machineTabs'
+import { TabHeading } from './MachineTabParts'
 import MachineGallery from './MachineGallery'
 import MachineTabBar from './MachineTabBar'
 import MachineReportsTab from './MachineReportsTab'
@@ -31,21 +38,34 @@ import MachineLogsTab from './MachineLogsTab'
 import MachinePlansTab from './MachinePlansTab'
 import LogAttachmentsPicker from './LogAttachmentsPicker'
 import MaintenanceLogModal from './MaintenanceLogModal'
+import MachineFormScreen from './MachineFormScreen'
+import ComponentFormSheet from './ComponentFormSheet'
+import PlanFormSheet from './PlanFormSheet'
 import { useAuth } from '../../contexts/AuthContext'
 import { useToast } from '../../hooks/useToast'
 import { useHaptic } from '../../hooks/useHaptic'
 import { useMachineMedia } from '../../hooks/useMachineMedia'
 import { useMachineUpload } from '../../hooks/useMachineUpload'
 import {
-  ArrowLeft, Wrench, AlertTriangle, CheckCircle, Zap, Trash2,
+  ArrowLeft, Wrench, AlertTriangle, CheckCircle, Zap, Trash2, Pencil,
 } from 'lucide-react'
 
-export default function MobileMachineDetail({ machine, onBack, onViewReport, onQuickReport, onNewReport, onDelete }) {
+export default function MobileMachineDetail({ machine: initialMachine, onBack, onViewReport, onQuickReport, onNewReport, onDelete, onMachineChanged }) {
   const { user } = useAuth()
+
+  // La scheda si può correggere da qui (v5.38): la macchina mostrata è
+  // quella salvata per ultima, non quella con cui si è aperta la pagina.
+  const [machine, setMachine] = useState(initialMachine)
+  const [editingMachine, setEditingMachine] = useState(false)
+
+  // Fogli "nuovo/modifica pezzo" e "nuovo piano": `componentForm` è
+  // { component } per modificare o { parentId } per aggiungere.
+  const [componentForm, setComponentForm] = useState(null)
+  const [planForm, setPlanForm] = useState(null)
   const toast = useToast()
   const haptic = useHaptic()
 
-  const [tab, setTab] = useState('segnalazioni')
+  const [tab, setTab] = useState(DEFAULT_MACHINE_TAB)
   const scrollRef = useRef(null)
 
   const [plans, setPlans] = useState([])
@@ -87,7 +107,7 @@ export default function MobileMachineDetail({ machine, onBack, onViewReport, onQ
   const [openLog, setOpenLog] = useState(null)
 
   // Il feed foto sta qui e non dentro la galleria: la barra a schede deve
-  // poter mostrare il contatore anche quando il tab Foto non è aperto.
+  // poter contare le foto anche quando il tab Documenti non è aperto.
   const media = useMachineMedia(machine)
 
   // Scatta e Carica documento scrivono negli attachments della macchina.
@@ -139,7 +159,7 @@ export default function MobileMachineDetail({ machine, onBack, onViewReport, onQ
   const goToTab = (id) => { haptic.light(); setTab(id) }
 
   // Il log porta già le foto e i PDF allegati: qui si rinfrescano le due
-  // viste che li leggono altrove — la galleria del tab Foto e la biblioteca
+  // viste che li leggono altrove — la galleria del tab Documenti e la biblioteca
   // dell'assistente, che il foglio della ditta lo deve poter citare.
   const refreshAfterAttachments = (files) => {
     if (hasPhotoMedia(files)) media.reload()
@@ -257,9 +277,13 @@ export default function MobileMachineDetail({ machine, onBack, onViewReport, onQ
 
   const activeReports = reports.filter(isReportOpen)
   const resolvedReports = reports.filter(r => isTerminalStatus(r.status))
-  const urgentCount = plans.filter(p => getTrafficLight(p, planLastLogs[p.id]).urgent).length
+  // "Scadute" sono solo quelle passate: un piano settimanale appena creato
+  // "scade tra 7 giorni" e non deve comparire in rosso come scaduto.
+  const lights = plans.map(p => getTrafficLight(p, planLastLogs[p.id]))
+  const overdueCount = lights.filter(l => l.status === 'overdue').length
+  const dueSoonCount = lights.filter(l => l.status === 'warning').length
   // Le foto promosse in galleria vivono anche loro in `attachments`: il
-  // tab Documenti conta solo i file veri. La lista viene dall'hook e non
+  // contatore di Documenti conta solo i file veri. La lista viene dall'hook e non
   // dalla prop, così un caricamento appena fatto si vede subito.
   const documentCount = media.attachments.filter(a => a.category !== 'foto').length
 
@@ -269,17 +293,17 @@ export default function MobileMachineDetail({ machine, onBack, onViewReport, onQ
   const identity = [machine.department, machine.serial_number, machine.year].filter(Boolean).join(' · ')
 
   const counts = {
-    segnalazioni: activeReports.length || null,
-    componenti: components.length || null,
-    foto: media.loading ? null : (media.items.length || null),
     documenti: documentCount || null,
-    storico: logs.length || null,
+    componenti: components.length || null,
+    segnalazioni: activeReports.length || null,
     manutenzioni: plans.length || null,
   }
 
   const accents = {
     segnalazioni: activeReports.length > 0 ? '#f59e0b' : null,
-    manutenzioni: urgentCount > 0 ? '#ef4444' : (plans.length > 0 ? '#22c55e' : null),
+    manutenzioni: overdueCount > 0 ? '#ef4444'
+      : dueSoonCount > 0 ? '#f59e0b'
+        : (plans.length > 0 ? '#22c55e' : null),
   }
 
   // Registra un intervento sul pezzo. Stesso `maintenance_log` di sempre —
@@ -317,6 +341,22 @@ export default function MobileMachineDetail({ machine, onBack, onViewReport, onQ
   // `create_maintenance_log` (migration 028) rifiuta gli altri ruoli, e un
   // tasto che porta a "permesso negato" è peggio di un tasto che non c'è.
   const canLogWork = user?.role === 'tecnico' || user?.role === 'admin'
+  // Stessa regola per l'anagrafica (migration 071): tecnici e admin
+  // aggiungono e correggono macchina, pezzi e piani. Eliminare resta admin.
+  const canEdit = canLogWork
+
+  const afterComponentSaved = async () => {
+    setComponentForm(null)
+    try { setComponents(await db.getMachineComponents(machine.id)) }
+    catch (e) { console.warn('[MobileMachineDetail] reload componenti fallito', e) }
+    // Rinominare un pezzo riscrive l'etichetta sui suoi file (062)
+    media.reload()
+  }
+
+  const afterPlanSaved = async () => {
+    setPlanForm(null)
+    await loadData()
+  }
 
   const openReport = (r) => onViewReport?.(r)
 
@@ -338,7 +378,14 @@ export default function MobileMachineDetail({ machine, onBack, onViewReport, onQ
           </button>
 
           <div className="flex-1 min-w-0">
-            <h1 className="text-2xl font-bold text-themed truncate leading-tight">{machine.name}</h1>
+            {/* Due righe e non una: con matita (e cestino, per l'admin) il nome
+                troncato a una riga diventava "Etichettatric…". Sillabazione
+                italiana: su 360px "Imbottigliatrice" va a capo col trattino,
+                non a metà parola senza. */}
+            <h1 className="text-[22px] font-bold text-themed leading-tight" style={{
+              display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical',
+              overflow: 'hidden', overflowWrap: 'break-word', hyphens: 'auto', WebkitHyphens: 'auto',
+            }}>{machine.name}</h1>
             {identity && (
               <p className="font-mono text-[10.5px] uppercase tracking-wider text-faint truncate" style={{ marginTop: 4 }}>
                 {identity}
@@ -361,6 +408,16 @@ export default function MobileMachineDetail({ machine, onBack, onViewReport, onQ
               </div>
             )
           })()}
+
+          {canEdit && (
+            <button
+              onClick={() => { haptic.light(); setEditingMachine(true) }}
+              aria-label="Modifica scheda"
+              className="w-[56px] h-[56px] rounded-2xl bg-surface-2 flex items-center justify-center shrink-0 active:bg-surface-3 transition-colors"
+            >
+              <Pencil size={22} className="text-muted" />
+            </button>
+          )}
 
           {onDelete && (
             <button
@@ -392,11 +449,14 @@ export default function MobileMachineDetail({ machine, onBack, onViewReport, onQ
             <MachineReportsTab
               reports={activeReports}
               resolved={resolvedReports}
-              urgentCount={urgentCount}
+              urgentCount={overdueCount}
               onOpenReport={openReport}
               onResolveReport={setResolveReport}
               onGoToPlans={() => setTab('manutenzioni')}
             />
+          )}
+          {tab === 'segnalazioni' && (
+            <MachineLogsTab logs={logs} loading={loading} onOpenLog={openLogDetail} />
           )}
 
           {tab === 'componenti' && (
@@ -406,20 +466,35 @@ export default function MobileMachineDetail({ machine, onBack, onViewReport, onQ
               attachments={media.attachments}
               reports={reports}
               logs={logs}
+              plans={plans}
               canLogWork={canLogWork}
+              canEdit={canEdit}
               uploading={upload.busy}
               onCapture={(comp) => upload.capturePhoto(comp)}
               onUploadDoc={(category, comp) => upload.uploadDocument(category, comp)}
               onRegisterWork={(comp) => { setWorkTitle(''); setWorkNote(''); setWorkDuration(''); setWorkFiles([]); setWorkComponent(comp) }}
               onReport={(comp) => onNewReport?.(machine.name, comp.id)}
               onViewReport={openReport}
+              onAddComponent={(parentId) => setComponentForm({ parentId })}
+              onEditComponent={(comp) => setComponentForm({ component: comp })}
+              onNewPlan={(comp) => setPlanForm({ componentId: comp?.id || null })}
             />
           )}
 
-          {tab === 'foto' && (
+          {/* Documenti: file, scheda tecnica, poi le foto */}
+          {tab === 'documenti' && (
             <>
+              <MachineDocsTab
+                machine={machine}
+                attachments={media.attachments}
+                onUpload={upload.uploadDocument}
+                uploading={upload.busy}
+              />
+              <TabHeading>
+                Foto e video{!media.loading && media.items.length ? ` · ${media.items.length}` : ''}
+              </TabHeading>
               {machine.photo_url && (
-                <div style={{ ...padX, paddingTop: '4vw' }}>
+                <div style={padX}>
                   <div className="rounded-2xl overflow-hidden border border-token aspect-video relative">
                     <img src={machine.photo_url} alt={machine.name} className="w-full h-full object-cover" />
                     <span className="absolute top-2 left-2 font-mono text-[10px] uppercase tracking-wider px-2 py-1 rounded-lg"
@@ -443,17 +518,6 @@ export default function MobileMachineDetail({ machine, onBack, onViewReport, onQ
             </>
           )}
 
-          {tab === 'documenti' && (
-            <MachineDocsTab
-              machine={machine}
-              attachments={media.attachments}
-              onUpload={upload.uploadDocument}
-              uploading={upload.busy}
-            />
-          )}
-
-          {tab === 'storico' && <MachineLogsTab logs={logs} loading={loading} onOpenLog={openLogDetail} />}
-
           {tab === 'manutenzioni' && (
             <MachinePlansTab
               plans={plans}
@@ -461,6 +525,7 @@ export default function MobileMachineDetail({ machine, onBack, onViewReport, onQ
               loading={loading}
               onConfirmPlan={openConfirmPlan}
               onOpenLog={openLogDetail}
+              onNewPlan={canEdit ? () => setPlanForm({ componentId: null }) : null}
             />
           )}
         </div>
@@ -491,6 +556,43 @@ export default function MobileMachineDetail({ machine, onBack, onViewReport, onQ
           </button>
         </div>
       </div>
+
+      {/* ═══ FOGLI — Pezzo e piano (v5.38) ═══ */}
+      {componentForm && (
+        <ComponentFormSheet
+          machine={machine}
+          components={components}
+          component={componentForm.component || null}
+          parentId={componentForm.parentId || null}
+          onClose={() => setComponentForm(null)}
+          onSaved={afterComponentSaved}
+          onDeleted={afterComponentSaved}
+        />
+      )}
+      {planForm && (
+        <PlanFormSheet
+          machine={machine}
+          components={components}
+          componentId={planForm.componentId}
+          onClose={() => setPlanForm(null)}
+          onSaved={afterPlanSaved}
+        />
+      )}
+
+      {/* ═══ SCHERMATA — Modifica scheda ═══ */}
+      {editingMachine && (
+        <div className="fixed inset-0 z-[60] overflow-y-auto bg-base animate-fade-in">
+          <MachineFormScreen
+            machine={machine}
+            onBack={() => setEditingMachine(false)}
+            onSaved={(saved) => {
+              setEditingMachine(false)
+              setMachine(m => ({ ...m, ...saved }))
+              onMachineChanged?.(saved)
+            }}
+          />
+        </div>
+      )}
 
       {/* ═══ MODAL — Intervento registrato ═══ */}
       {openLog && (
