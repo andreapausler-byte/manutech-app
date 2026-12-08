@@ -1,8 +1,12 @@
 /**
  * FieldFormParts — I moduli che si compilano davanti alla macchina
  *
- * Nuova macchina, modifica scheda, nuovo gruppo o pezzo, nuovo piano:
- * quattro moduli con le stesse misure, quindi un posto solo.
+ * Nuova macchina, modifica scheda, nuovo pezzo, nuovo piano: quattro
+ * moduli con le stesse misure, quindi un posto solo.
+ *
+ * Lo schema dei moduli è sempre lo stesso: in vista solo quello che si
+ * fa con i guanti (un nome, una scelta a chip, una foto); il resto in
+ * «Altri dati», chiuso, per chi ha tempo o lo completa dall'ufficio.
  *
  * Misure guanti: campi da 60px con testo da 18px (sotto i 16px iOS
  * ingrandisce la pagina), chip da 56px che si scelgono senza mirare,
@@ -10,7 +14,7 @@
  * globale annulla p-*, m-* e space-y-*.
  */
 
-import { X } from 'lucide-react'
+import { X, Camera, ChevronDown } from 'lucide-react'
 import { useHaptic } from '../../hooks/useHaptic'
 
 const labelStyle = {
@@ -159,6 +163,78 @@ export function FormSheet({ title, subtitle, icon: Icon, tone = '#22d3ee', onClo
           </div>
         )}
       </div>
+    </div>
+  )
+}
+
+/**
+ * Riquadro foto: vuoto è un tasto da 112px che apre la fotocamera; pieno
+ * mostra la foto, che si rifà toccandola, e la X per toglierla (se c'è
+ * `onClear`). Due affiancati (macchina e targhetta) stanno in una riga.
+ */
+export function PhotoTile({ label, preview, onPick, onClear }) {
+  const haptic = useHaptic()
+  if (preview) {
+    return (
+      <div className="relative rounded-2xl overflow-hidden" style={{ aspectRatio: '4 / 3', background: 'var(--color-surface-2)' }}>
+        {/* Toccare la foto la rifà: con i guanti è più facile che centrare la X */}
+        {onPick
+          ? (
+            <button type="button" onClick={() => { haptic.light(); onPick() }} aria-label={`Rifai: ${label}`}
+              className="w-full h-full">
+              <img src={preview} alt={label} className="w-full h-full object-cover" />
+            </button>
+          )
+          : <img src={preview} alt={label} className="w-full h-full object-cover" />}
+        <span className="absolute font-mono text-[11px] uppercase tracking-wider rounded-lg"
+          style={{ left: 8, bottom: 8, padding: '4px 8px', background: 'rgba(0,0,0,0.6)', color: '#fff' }}>
+          {label}
+        </span>
+        {onClear && (
+          <button type="button" onClick={() => { haptic.light(); onClear() }} aria-label={`Togli: ${label}`}
+            className="absolute w-[56px] h-[56px] rounded-2xl flex items-center justify-center"
+            style={{ top: 6, right: 6, background: 'rgba(0,0,0,0.6)' }}>
+            <X size={24} style={{ color: '#fff' }} />
+          </button>
+        )}
+      </div>
+    )
+  }
+  return (
+    <button type="button" onClick={() => { haptic.light(); onPick() }}
+      className="w-full flex flex-col items-center justify-center gap-2 press-scale"
+      style={{
+        minHeight: 112, borderRadius: 16, fontSize: 16, fontWeight: 700,
+        background: 'rgba(34,197,94,0.08)', border: '1.5px dashed rgba(34,197,94,0.45)', color: '#22c55e',
+      }}>
+      <Camera size={28} />
+      {label}
+    </button>
+  )
+}
+
+/**
+ * «Altri dati»: i campi che con i guanti non si compilano. Chiuso dice
+ * cosa c'è dentro (`summary`), così non serve aprirlo per controllare.
+ */
+export function MoreFields({ open, onToggle, summary, children }) {
+  const haptic = useHaptic()
+  return (
+    <div>
+      <button type="button" aria-expanded={open}
+        onClick={() => { haptic.light(); onToggle() }}
+        className="w-full flex items-center gap-3 text-left active:bg-surface-3 transition-colors"
+        style={{ minHeight: 64, padding: '0 16px', borderRadius: 16, background: 'var(--color-surface-2)' }}>
+        <span className="flex-1 min-w-0">
+          <span className="block text-[16px] font-bold text-themed">Altri dati</span>
+          <span className="block text-[13px] text-faint truncate" style={{ marginTop: 2 }}>
+            {summary || 'Costruttore, modello, matricola, anno, note'}
+          </span>
+        </span>
+        <ChevronDown size={22} className="text-muted shrink-0"
+          style={{ transform: open ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s' }} />
+      </button>
+      {open && <div className="flex flex-col gap-5" style={{ marginTop: 20 }}>{children}</div>}
     </div>
   )
 }

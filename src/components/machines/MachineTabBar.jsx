@@ -6,13 +6,12 @@
  * scorrere tutta la pagina. Qui diventano schede pari livello delle
  * segnalazioni, sempre visibili sotto l'intestazione.
  *
- * Misure per l'uso con i guanti: schede da 80px, contatore a pastiglia
- * piena leggibile da lontano, stato premuto pieno — con i guanti il
- * feedback tattile non arriva, deve arrivare quello visivo.
+ * Misure per l'uso con i guanti: schede da 80px, etichette per intero a
+ * 13px (con quattro schede su 360px restano 90px l'una), contatore a
+ * pastiglia piena leggibile da lontano, stato premuto pieno — con i
+ * guanti il feedback tattile non arriva, deve arrivare quello visivo.
  *
- * Le colonne le detta `MACHINE_TABS`, non una classe fissa: con sei
- * schede su uno schermo da 360px restano 60px l'una, e una colonna in
- * più scritta a mano da qualche parte sarebbe la prima a divergere.
+ * Le colonne le detta `MACHINE_TABS`, non una classe fissa.
  */
 
 import { MACHINE_TABS } from './machineTabs'
@@ -46,13 +45,16 @@ export default function MachineTabBar({ active, counts = {}, accents = {}, onCha
             style={{ background: isActive ? 'var(--color-surface-2)' : 'var(--color-surface-1)' }}
           >
             <tab.icon
-              size={24}
+              size={26}
               strokeWidth={1.8}
               style={{ color: isActive ? 'var(--color-primary)' : 'var(--color-text-muted)' }}
             />
             <span
-              className="font-mono text-[9.5px] uppercase tracking-wider"
-              style={{ color: isActive ? 'var(--color-primary)' : 'var(--color-text-muted)' }}
+              className="text-[13px] font-semibold leading-none"
+              style={{
+                color: isActive ? 'var(--color-primary)' : 'var(--color-text-muted)',
+                maxWidth: '100%', padding: '0 2px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
+              }}
             >
               {tab.label}
             </span>

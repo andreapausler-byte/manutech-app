@@ -1,19 +1,18 @@
 /**
- * ComponentFormSheet — Aggiungere o correggere un gruppo o un pezzo
+ * ComponentFormSheet — Aggiungere o correggere un pezzo
  *
- * Due livelli dentro una macchina (migration 071):
+ * Per il tecnico è tutto "pezzo": alcuni ne hanno altri dentro.
  *   Imbottigliatrice Kosme
  *     ├─ Sciacquatrice
  *     ├─ Riempitrice  → Valvola di riempimento, Cono di centraggio
  *     └─ Tappatore    → Testa tappante
  *
- * Un "gruppo" non è un tipo a parte: è un pezzo della macchina che ha
- * pezzi dentro. Così si parte semplici (tre pezzi) e si scende solo dove
- * serve, senza riorganizzare niente.
+ * Dove va il pezzo lo dice da dove lo si aggiunge: dall'elenco va sulla
+ * macchina, dalla scheda di un pezzo va dentro quel pezzo. Niente scelta
+ * "dove sta" qui: spostare un pezzo è riorganizzare l'anagrafica, e si fa
+ * dalla console. Il server rifiuta comunque il terzo livello (071).
  *
- * "Dove sta" sceglie il livello: sulla macchina, o dentro uno dei pezzi
- * di primo livello. Il server rifiuta il terzo livello; qui le scelte
- * che lo produrrebbero non compaiono proprio.
+ * In vista nome e foto della targhetta; il resto in «Altri dati».
  */
 
 import { useState } from 'react'
@@ -22,24 +21,23 @@ import { db } from '../../lib/supabase'
 import { useAuth } from '../../contexts/AuthContext'
 import { useToast } from '../../hooks/useToast'
 import { useHaptic } from '../../hooks/useHaptic'
-import { FormSheet, Field, BigInput, BigTextarea, Chips, SaveButton } from './FieldFormParts'
+import { useImageCompressor } from '../../hooks/useImageCompressor'
+import { FormSheet, Field, BigInput, BigTextarea, SaveButton, PhotoTile, MoreFields } from './FieldFormParts'
 import { buildNameplate, toYear } from '../../lib/nameplate'
-
-const ON_MACHINE = '__machine__'
+import { pickImage, uploadFieldPhoto } from '../../lib/fieldPhoto'
 
 export default function ComponentFormSheet({ machine, components, component = null, parentId = null, onClose, onSaved, onDeleted }) {
   const editing = !!component
   const { user } = useAuth()
   const toast = useToast()
   const haptic = useHaptic()
+  const { compress } = useImageCompressor()
 
   const hasChildren = editing && components.some(c => c.parent_id === component.id)
-  // Possibili contenitori: i pezzi di primo livello, tranne sé stesso.
-  const groups = components.filter(c => !c.parent_id && c.id !== component?.id)
+  const parentName = components.find(c => c.id === (editing ? component.parent_id : parentId))?.name
 
   const [form, setForm] = useState(() => ({
     name: component?.name || '',
-    parent: (editing ? component.parent_id : parentId) || ON_MACHINE,
     manufacturer: component?.manufacturer || '',
     model: component?.model || '',
     serial_number: component?.serial_number || '',
@@ -47,46 +45,73 @@ export default function ComponentFormSheet({ machine, components, component = nu
     nameplate: component?.nameplate?.text || '',
     notes: component?.notes || '',
   }))
+  const [plate, setPlate] = useState(null) // { file, preview }
+  const [moreOpen, setMoreOpen] = useState(editing)
   const [saving, setSaving] = useState(false)
   const [deleting, setDeleting] = useState(false)
 
   const set = (key) => (e) => setForm(f => ({ ...f, [key]: e.target.value }))
-  const parentName = groups.find(g => g.id === form.parent)?.name
   const yearInvalid = form.year.trim() !== '' && toYear(form.year) === null
   const canSave = form.name.trim().length > 0 && !yearInvalid
+  const summary = [form.manufacturer, form.model, form.serial_number, form.year]
+    .map(v => v.trim()).filter(Boolean).join(' · ')
 
-  const parentOptions = [
-    { id: ON_MACHINE, label: 'Sulla macchina', sub: 'gruppo o pezzo' },
-    ...groups.map(g => ({ id: g.id, label: `Dentro ${g.name}` })),
-  ]
+  const pickPlate = () => pickImage(file => setPlate(prev => {
+    if (prev?.preview) URL.revokeObjectURL(prev.preview)
+    return { file, preview: URL.createObjectURL(file) }
+  }))
+
+  const uploadPlate = (target) => uploadFieldPhoto({
+    machineId: machine.id, file: plate.file, compress, prefix: 'targhetta',
+    name: `Targhetta · ${target.name}`, componentId: target.id, componentName: target.name,
+    uploadedByName: user?.name || null,
+  })
 
   const save = async () => {
     if (!canSave || saving) return
     setSaving(true)
     const fields = {
       name: form.name.trim(),
-      parent_id: form.parent === ON_MACHINE ? null : form.parent,
       manufacturer: form.manufacturer.trim() || null,
       model: form.model.trim() || null,
       serial_number: form.serial_number.trim() || null,
       year: toYear(form.year),
       notes: form.notes.trim() || null,
     }
-    const nameplate = buildNameplate(component?.nameplate, form.nameplate, user)
     try {
       let saved
       if (editing) {
+        let plateUrl = null
+        if (plate) {
+          try { plateUrl = await uploadPlate(component) }
+          catch (e) { toast.error('La foto della targhetta non è partita'); console.warn(e?.message) }
+        }
         const updates = { ...fields }
+        const nameplate = buildNameplate(component.nameplate, form.nameplate, user, plateUrl)
         if (nameplate !== (component.nameplate || null)) updates.nameplate = nameplate
-        // parent_id solo se cambia: senza la 071 la colonna non c'è, e
-        // correggere il nome non deve fallire per questo.
-        if ((component.parent_id || null) === updates.parent_id) delete updates.parent_id
         saved = await db.updateMachineComponent(component.id, updates)
       } else {
-        saved = await db.createMachineComponent({ ...fields, machine_id: machine.id, nameplate })
+        saved = await db.createMachineComponent({
+          ...fields,
+          machine_id: machine.id,
+          parent_id: parentId || null,
+          nameplate: buildNameplate(null, form.nameplate, user),
+        })
+        // La targhetta parte dopo il pezzo: il file va archiviato sotto di lui.
+        if (plate) {
+          try {
+            const url = await uploadPlate(saved)
+            saved = await db.updateMachineComponent(saved.id, {
+              nameplate: buildNameplate(saved.nameplate, form.nameplate, user, url),
+            })
+          } catch (e) {
+            toast.error('Pezzo salvato, ma la foto della targhetta non è partita')
+            console.warn('[ComponentFormSheet] targhetta:', e?.message)
+          }
+        }
       }
       haptic.success()
-      toast.success(editing ? 'Pezzo aggiornato' : `${saved.name} aggiunto${parentName ? ` in ${parentName}` : ''}`)
+      toast.success(editing ? 'Pezzo aggiornato' : `${saved.name} aggiunto${parentName ? ` dentro ${parentName}` : ''}`)
       onSaved?.(saved)
     } catch (e) {
       toast.error(e.message || 'Errore, riprova')
@@ -98,7 +123,7 @@ export default function ComponentFormSheet({ machine, components, component = nu
   const remove = async () => {
     if (!editing || deleting) return
     const msg = hasChildren
-      ? `Eliminare «${component.name}»? I suoi pezzi restano, sulla macchina.`
+      ? `Eliminare «${component.name}»? I pezzi dentro restano, sulla macchina.`
       : `Eliminare «${component.name}»? Foto e documenti restano sulla macchina.`
     if (!confirm(msg)) return
     setDeleting(true)
@@ -113,14 +138,10 @@ export default function ComponentFormSheet({ machine, components, component = nu
     }
   }
 
-  const title = editing
-    ? 'Modifica pezzo'
-    : (parentId ? 'Nuovo pezzo' : 'Nuovo gruppo o pezzo')
-
   return (
     <FormSheet
       labelId="component-form-title"
-      title={title}
+      title={editing ? 'Modifica pezzo' : 'Nuovo pezzo'}
       subtitle={editing ? component.name : (parentName ? `dentro ${parentName}` : machine.name)}
       icon={Package}
       onClose={onClose}
@@ -146,44 +167,43 @@ export default function ComponentFormSheet({ machine, components, component = nu
           placeholder={parentId ? 'es. Testa tappante' : 'es. Riempitrice'} />
       </Field>
 
-      {groups.length > 0 && (
-        <Field label="Dove sta"
-          hint={hasChildren ? `«${component.name}» ha già dei pezzi: resta sulla macchina.` : null}>
-          {hasChildren
-            ? <Chips options={parentOptions.slice(0, 1)} value={ON_MACHINE} onChange={() => {}} />
-            : <Chips options={parentOptions} value={form.parent}
-                onChange={(id) => setForm(f => ({ ...f, parent: id || ON_MACHINE }))} />}
-        </Field>
-      )}
-
-      <div className="grid grid-cols-2 gap-3">
-        <Field label="Costruttore">
-          <BigInput value={form.manufacturer} onChange={set('manufacturer')} placeholder="es. SEW" />
-        </Field>
-        <Field label="Modello">
-          <BigInput value={form.model} onChange={set('model')} placeholder="es. R47" />
-        </Field>
-      </div>
-
-      <div className="grid grid-cols-2 gap-3">
-        <Field label="Matricola">
-          <BigInput value={form.serial_number} onChange={set('serial_number')} autoCapitalize="characters" />
-        </Field>
-        <Field label="Anno">
-          <BigInput value={form.year} onChange={set('year')} inputMode="numeric" placeholder="es. 2019"
-            style={yearInvalid ? { borderColor: '#ef4444' } : undefined} />
-        </Field>
-      </div>
-
-      <Field label="Dati di targa" hint="Potenza, tensione, giri, rapporto, portata…">
-        <BigTextarea value={form.nameplate} onChange={set('nameplate')} rows={2}
-          placeholder="es. 0,75 kW · 1400 rpm · i=28,7" />
+      <Field label="Foto della targhetta" hint="Motori, riduttori, pompe: la targhetta dice già quasi tutto.">
+        <div className="grid grid-cols-2 gap-3">
+          <PhotoTile label="Targhetta" preview={plate?.preview || component?.nameplate?.photo_url || null}
+            onPick={pickPlate} onClear={plate ? () => setPlate(null) : null} />
+        </div>
       </Field>
 
-      <Field label="Note">
-        <BigTextarea value={form.notes} onChange={set('notes')} rows={2}
-          placeholder="Dove si trova, ricambi, cosa sapere" />
-      </Field>
+      <MoreFields open={moreOpen} onToggle={() => setMoreOpen(o => !o)} summary={summary}>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Costruttore">
+            <BigInput value={form.manufacturer} onChange={set('manufacturer')} placeholder="es. SEW" />
+          </Field>
+          <Field label="Modello">
+            <BigInput value={form.model} onChange={set('model')} placeholder="es. R47" />
+          </Field>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Matricola">
+            <BigInput value={form.serial_number} onChange={set('serial_number')} autoCapitalize="characters" />
+          </Field>
+          <Field label="Anno">
+            <BigInput value={form.year} onChange={set('year')} inputMode="numeric" placeholder="es. 2019"
+              style={yearInvalid ? { borderColor: '#ef4444' } : undefined} />
+          </Field>
+        </div>
+
+        <Field label="Dati di targa" hint="Potenza, tensione, giri, rapporto, portata…">
+          <BigTextarea value={form.nameplate} onChange={set('nameplate')} rows={2}
+            placeholder="es. 0,75 kW · 1400 rpm · i=28,7" />
+        </Field>
+
+        <Field label="Note">
+          <BigTextarea value={form.notes} onChange={set('notes')} rows={2}
+            placeholder="Dove si trova, ricambi, cosa sapere" />
+        </Field>
+      </MoreFields>
     </FormSheet>
   )
 }

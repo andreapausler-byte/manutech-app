@@ -27,7 +27,7 @@ export const MACHINE_DOC_CATEGORY_BY_ID = Object.fromEntries(
 )
 
 // Le cartelle in cui si carica dal campo: tutte tranne le foto, che
-// hanno il loro tasto nel tab Foto.
+// hanno il loro tasto «Scatta» nella galleria.
 export const FIELD_DOC_CATEGORIES = MACHINE_DOC_CATEGORIES.filter(c => c.id !== 'foto')
 
 export const categoryLabel = (id) => MACHINE_DOC_CATEGORY_BY_ID[id]?.label || id

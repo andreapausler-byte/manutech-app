@@ -6,11 +6,16 @@
  * può legarlo a un pezzo (la RPC `create_maintenance_plan` controlla che
  * il pezzo sia di questa macchina).
  *
- * Frequenza a chip — settimana, mese, trimestre… — con un campo per i
- * casi strani. Assegnatario: io, nessuno, o un collega.
+ * Quattro domande: cosa si fa, ogni quanto (chip, più un campo per i casi
+ * strani), chi lo fa, istruzioni. "Chi lo fa" è Io o Da assegnare: con
+ * trenta colleghi a chip il modulo diventava un elenco telefonico, e chi
+ * assegna il lavoro agli altri è l'admin, dalla console.
+ *
+ * Il pezzo lo si sceglie solo se il piano parte dalla macchina: aperto
+ * dalla scheda di un pezzo, è di quel pezzo (sta nel sottotitolo).
  */
 
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { CalendarClock, Save } from 'lucide-react'
 import { db } from '../../lib/supabase'
 import { useAuth } from '../../contexts/AuthContext'
@@ -27,30 +32,27 @@ const FREQUENCIES = [
   { id: 365, label: 'Anno' },
 ]
 const WHOLE_MACHINE = '__machine__'
-const NOBODY = '__nobody__'
+const ME = 'me'
+const NOBODY = 'nobody'
+const ASSIGNEE_OPTIONS = [
+  { id: ME, label: 'Io' },
+  { id: NOBODY, label: 'Da assegnare' },
+]
 
 export default function PlanFormSheet({ machine, components = [], componentId = null, onClose, onSaved }) {
   const { user } = useAuth()
   const toast = useToast()
   const haptic = useHaptic()
 
-  const [colleagues, setColleagues] = useState([])
   const [name, setName] = useState('')
   const [frequency, setFrequency] = useState(30)
   const [customDays, setCustomDays] = useState('')
   const [target, setTarget] = useState(componentId || WHOLE_MACHINE)
-  const [assignee, setAssignee] = useState(user?.id || NOBODY)
+  const [assignee, setAssignee] = useState(ME)
   const [instructions, setInstructions] = useState('')
   const [saving, setSaving] = useState(false)
 
-  useEffect(() => {
-    db.getUsers()
-      .then(list => setColleagues(list.filter(u =>
-        (u.role === 'tecnico' || u.role === 'admin') && u.id !== user?.id && (!u.status || u.status === 'active'))))
-      .catch(() => setColleagues([]))
-  }, [user?.id])
-
-  // I pezzi nell'ordine della scheda: gruppo, poi i suoi pezzi.
+  // I pezzi nell'ordine della scheda: ogni pezzo, poi quelli dentro.
   const targetOptions = useMemo(() => {
     const top = components.filter(c => !c.parent_id)
     const out = [{ id: WHOLE_MACHINE, label: 'Tutta la macchina' }]
@@ -63,12 +65,6 @@ export default function PlanFormSheet({ machine, components = [], componentId = 
     return out
   }, [components])
 
-  const assigneeOptions = [
-    { id: user?.id || 'me', label: 'Io' },
-    { id: NOBODY, label: 'Nessuno' },
-    ...colleagues.map(c => ({ id: c.id, label: c.name })),
-  ]
-
   const customValue = parseInt(customDays, 10)
   const days = customDays.trim() ? customValue : frequency
   const daysValid = Number.isFinite(days) && days >= 1 && days <= 3650
@@ -77,9 +73,7 @@ export default function PlanFormSheet({ machine, components = [], componentId = 
   const save = async () => {
     if (!canSave || saving) return
     setSaving(true)
-    const person = assignee === NOBODY ? null
-      : assignee === user?.id ? user
-        : colleagues.find(c => c.id === assignee) || null
+    const person = assignee === ME ? user : null
     try {
       const plan = await db.createMaintenancePlan({
         machine_id: machine.id,
@@ -130,14 +124,14 @@ export default function PlanFormSheet({ machine, components = [], componentId = 
         </div>
       </Field>
 
-      {targetOptions.length > 1 && (
+      {!componentId && targetOptions.length > 1 && (
         <Field label="Su">
           <Chips options={targetOptions} value={target} onChange={(id) => setTarget(id || WHOLE_MACHINE)} />
         </Field>
       )}
 
       <Field label="Chi lo fa">
-        <Chips options={assigneeOptions} value={assignee} onChange={(id) => setAssignee(id || NOBODY)} />
+        <Chips options={ASSIGNEE_OPTIONS} value={assignee} onChange={(id) => setAssignee(id || NOBODY)} />
       </Field>
 
       <Field label="Istruzioni">

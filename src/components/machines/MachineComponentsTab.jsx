@@ -11,10 +11,15 @@
  * macchina resta visibile: chi guarda sa sempre di quale impianto è
  * quella pompa.
  *
- * v5.38 — gruppi e pezzi (migration 071): l'elenco è un albero a due
- * livelli, Riempitrice → Valvola di riempimento. Tecnici e admin
- * aggiungono e correggono pezzi da qui, e creano i piani di
- * manutenzione del pezzo; l'admin li rivede dopo.
+ * v5.38 — pezzi dentro i pezzi (migration 071): l'elenco è un albero a
+ * due livelli, Riempitrice → Valvola di riempimento. Per il tecnico sono
+ * tutti "pezzi", alcuni con altri pezzi dentro: niente "gruppi". Tecnici
+ * e admin aggiungono e correggono pezzi da qui e creano i piani del
+ * pezzo; l'admin li rivede dopo, dalla console (qui non si vede).
+ *
+ * Nella scheda del pezzo prima le quattro azioni (a griglia), poi quello
+ * che si viene a cercare: i pezzi dentro, i documenti, le foto. Storia,
+ * piani e scheda tecnica dopo.
  *
  * I file caricati da qui NON escono dalla macchina (ADR-012): finiscono
  * in `machines.attachments` con l'etichetta del pezzo, quindi restano
@@ -34,7 +39,7 @@ import { timeAgo, formatDate, isReportOpen, isTerminalStatus } from '../../lib/c
 import { getClosure } from '../../lib/closure'
 import { categoryLabel } from '../../lib/machineDocCategories'
 import { galleryFileName } from '../../lib/mediaFile'
-import { TabHeading, TabActionRow, TabEmptyFrame, CategorySheet } from './MachineTabParts'
+import { TabHeading, TabActionRow, TabEmptyFrame, CategorySheet, ActionGrid } from './MachineTabParts'
 import { padX, padRow } from './machineTabs'
 import { EmptyState } from '../ui'
 import MediaLightbox from '../media/MediaLightbox'
@@ -49,7 +54,6 @@ function ComponentRow({ component, files, openReports, childCount = 0, nested = 
   const subtitle = [component.type, component.manufacturer, component.model]
     .filter(Boolean).join(' · ')
   const Icon = childCount > 0 ? Layers : Package
-  const toReview = component.created_by_name && !component.reviewed_at
 
   return (
     <button
@@ -60,7 +64,7 @@ function ComponentRow({ component, files, openReports, childCount = 0, nested = 
         minHeight: nested ? 80 : 88, borderColor: 'var(--color-border-subtle)',
       }}
     >
-      {/* Il filo a sinistra lega i pezzi al loro gruppo */}
+      {/* Il filo a sinistra lega i pezzi a quello che li contiene */}
       {nested && (
         <span aria-hidden="true" className="absolute"
           style={{ left: '6vw', top: 0, bottom: 0, width: 2, background: CYAN + '55' }} />
@@ -82,7 +86,7 @@ function ComponentRow({ component, files, openReports, childCount = 0, nested = 
         <span className="flex items-center gap-[3vw] flex-wrap" style={{ marginTop: 6 }}>
           {childCount > 0 && (
             <span className="flex items-center gap-1 font-mono text-[11px]" style={{ color: CYAN }}>
-              <Package size={12} /> {childCount} pezz{childCount === 1 ? 'o' : 'i'}
+              <Package size={12} /> {childCount} pezz{childCount === 1 ? 'o' : 'i'} dentro
             </span>
           )}
           {openReports > 0 && (
@@ -94,11 +98,6 @@ function ComponentRow({ component, files, openReports, childCount = 0, nested = 
             style={{ color: files > 0 ? CYAN : 'var(--color-text-faint)' }}>
             <FileText size={12} /> {files} file
           </span>
-          {toReview && (
-            <span className="font-mono text-[10.5px] uppercase tracking-wider" style={{ color: '#f59e0b' }}>
-              nuovo
-            </span>
-          )}
         </span>
       </span>
 
@@ -134,7 +133,7 @@ function ComponentDetail({
   return (
     <div>
       {/* Torna su di un livello — riga piena, non una freccia da centrare
-          col dito. Da un pezzo dentro un gruppo si torna al gruppo. */}
+          col dito. Da un pezzo dentro un altro si torna a quello. */}
       <button
         onClick={() => { haptic.light(); onBack() }}
         className="w-full flex items-center gap-[3vw] border-b active:bg-surface-2 transition-colors"
@@ -160,11 +159,6 @@ function ComponentDetail({
               {[parent ? `dentro ${parent.name}` : null, component.type].filter(Boolean).join(' · ')}
             </span>
           )}
-          {component.created_by_name && !component.reviewed_at && (
-            <span className="block font-mono text-[10.5px] uppercase tracking-wider truncate" style={{ marginTop: 4, color: '#f59e0b' }}>
-              Aggiunto da {component.created_by_name} · da rivedere
-            </span>
-          )}
         </span>
         {canEdit && (
           <button
@@ -177,46 +171,22 @@ function ComponentDetail({
         )}
       </div>
 
-      {/* Azioni: quello per cui si apre la scheda di un pezzo */}
-      <TabActionRow
-        icon={Camera}
-        label={uploading ? 'Carico…' : 'Scatta foto'}
-        onClick={() => { if (!uploading) onCapture(component) }}
-      />
-      <TabActionRow
-        icon={FilePlus}
-        label="Carica documento"
-        onClick={() => { haptic.light(); setPicking(true) }}
-      />
-      {canLogWork && (
-        <TabActionRow
-          icon={Wrench}
-          label="Registra intervento"
-          tone="#3ddc84"
-          onClick={() => { haptic.light(); onRegisterWork(component) }}
-        />
-      )}
-      <TabActionRow
-        icon={AlertTriangle}
-        label="Segnala guasto sul pezzo"
-        tone="#ffaa2c"
-        onClick={() => { haptic.medium(); onReport(component) }}
-      />
-      {canEdit && (
-        <TabActionRow
-          icon={CalendarClock}
-          label="Nuovo piano di manutenzione"
-          tone="#3ddc84"
-          onClick={() => { haptic.light(); onNewPlan?.(component) }}
-        />
-      )}
+      {/* Le azioni per cui si apre la scheda di un pezzo */}
+      <ActionGrid actions={[
+        { icon: Camera, label: uploading ? 'Carico…' : 'Scatta foto', tone: '#a78bfa', disabled: uploading,
+          onClick: () => onCapture(component) },
+        { icon: FilePlus, label: 'Carica file', tone: CYAN,
+          onClick: () => { haptic.light(); setPicking(true) } },
+        ...(canLogWork ? [{ icon: Wrench, label: 'Registra intervento', tone: '#3ddc84',
+          onClick: () => { haptic.light(); onRegisterWork(component) } }] : []),
+        { icon: AlertTriangle, label: 'Segnala guasto', tone: '#ffaa2c',
+          onClick: () => { haptic.medium(); onReport(component) } },
+      ]} />
 
-      {/* Pezzi del gruppo: solo al primo livello (071, due livelli) */}
-      {!parent && (pieces.length > 0 || canEdit) && (
+      {/* Pezzi dentro: solo al primo livello (071, due livelli) */}
+      {!parent && pieces.length > 0 && (
         <>
-          <TabHeading>
-            {pieces.length > 0 ? `${pieces.length} pezz${pieces.length === 1 ? 'o' : 'i'} dentro` : 'Pezzi dentro'}
-          </TabHeading>
+          <TabHeading>{pieces.length} pezz{pieces.length === 1 ? 'o' : 'i'} dentro</TabHeading>
           {pieces.map(c => (
             <ComponentRow
               key={c.id}
@@ -230,76 +200,10 @@ function ComponentDetail({
           {canEdit && (
             <TabActionRow
               icon={Plus}
-              label={`Aggiungi pezzo in ${component.name}`}
+              label="Aggiungi pezzo dentro"
               onClick={() => { haptic.light(); onAddChild?.(component) }}
             />
           )}
-        </>
-      )}
-
-      {/* Piani di manutenzione del pezzo */}
-      {plans.length > 0 && (
-        <>
-          <TabHeading>{plans.length} pian{plans.length === 1 ? 'o' : 'i'} di manutenzione</TabHeading>
-          {plans.map(pl => (
-            <div key={pl.id} className="flex items-center gap-[3.5vw] border-t"
-              style={{ ...padX, minHeight: 72, borderColor: 'var(--color-border-subtle)' }}>
-              <CalendarClock size={20} className="shrink-0" style={{ color: '#3ddc84' }} />
-              <span className="flex-1 min-w-0" style={padRow}>
-                <span className="block text-[17px] text-themed break-words">{pl.name}</span>
-                <span className="block font-mono text-[11px] uppercase tracking-wider text-faint truncate" style={{ marginTop: 4 }}>
-                  Ogni {pl.frequency_days}g · {pl.assigned_to_name || 'Non assegnato'}
-                </span>
-              </span>
-            </div>
-          ))}
-        </>
-      )}
-
-      {/* Scheda tecnica */}
-      {specs.length > 0 && (
-        <>
-          <TabHeading>Scheda tecnica</TabHeading>
-          <div className="border-t" style={{ borderColor: 'var(--color-border-subtle)' }}>
-            {specs.map(([label, value]) => (
-              <div key={label} className="flex items-center gap-[4vw] border-b"
-                style={{ ...padX, ...padRow, borderColor: 'var(--color-border-subtle)' }}>
-                <span className="font-mono text-[11px] uppercase tracking-wider text-faint" style={{ minWidth: '32vw' }}>
-                  {label}
-                </span>
-                <span className="flex-1 text-[17px] text-themed break-words">{value}</span>
-              </div>
-            ))}
-          </div>
-        </>
-      )}
-
-      {component.notes && (
-        <>
-          <TabHeading>Note</TabHeading>
-          <p className="text-[16px] text-secondary leading-relaxed" style={{ ...padX, paddingBottom: '4vw' }}>
-            {component.notes}
-          </p>
-        </>
-      )}
-
-      {/* Foto del pezzo */}
-      {photos.length > 0 && (
-        <>
-          <TabHeading>{photos.length} foto</TabHeading>
-          <div className="grid grid-cols-3 gap-[2vw]" style={{ ...padX, paddingBottom: '4vw' }}>
-            {photos.map((f, i) => (
-              <button
-                key={f.url || i}
-                onClick={() => { haptic.light(); setLightbox(i) }}
-                aria-label={`Apri ${f.name || 'foto'}`}
-                className="aspect-square rounded-xl overflow-hidden press-scale"
-                style={{ background: 'var(--color-surface-2)' }}
-              >
-                <img src={f.thumb_url || f.url} alt="" loading="lazy" className="w-full h-full object-cover" />
-              </button>
-            ))}
-          </div>
         </>
       )}
 
@@ -326,6 +230,26 @@ function ComponentDetail({
               </a>
             </div>
           ))}
+        </>
+      )}
+
+      {/* Foto del pezzo */}
+      {photos.length > 0 && (
+        <>
+          <TabHeading>{photos.length} foto</TabHeading>
+          <div className="grid grid-cols-3 gap-[2vw]" style={{ ...padX, paddingBottom: '4vw' }}>
+            {photos.map((f, i) => (
+              <button
+                key={f.url || i}
+                onClick={() => { haptic.light(); setLightbox(i) }}
+                aria-label={`Apri ${f.name || 'foto'}`}
+                className="aspect-square rounded-xl overflow-hidden press-scale"
+                style={{ background: 'var(--color-surface-2)' }}
+              >
+                <img src={f.thumb_url || f.url} alt="" loading="lazy" className="w-full h-full object-cover" />
+              </button>
+            ))}
+          </div>
         </>
       )}
 
@@ -399,6 +323,87 @@ function ComponentDetail({
         </>
       )}
 
+      {/* Piani di manutenzione del pezzo */}
+      {(plans.length > 0 || canEdit) && (
+        <>
+          <TabHeading>
+            {plans.length > 0 ? `${plans.length} pian${plans.length === 1 ? 'o' : 'i'} di manutenzione` : 'Piani di manutenzione'}
+          </TabHeading>
+          {plans.map(pl => (
+            <div key={pl.id} className="flex items-center gap-[3.5vw] border-t"
+              style={{ ...padX, minHeight: 72, borderColor: 'var(--color-border-subtle)' }}>
+              <CalendarClock size={20} className="shrink-0" style={{ color: '#3ddc84' }} />
+              <span className="flex-1 min-w-0" style={padRow}>
+                <span className="block text-[17px] text-themed break-words">{pl.name}</span>
+                <span className="block font-mono text-[11px] uppercase tracking-wider text-faint truncate" style={{ marginTop: 4 }}>
+                  Ogni {pl.frequency_days}g · {pl.assigned_to_name || 'Da assegnare'}
+                </span>
+              </span>
+            </div>
+          ))}
+          {canEdit && (
+            <TabActionRow
+              icon={Plus}
+              label="Nuovo piano"
+              tone="#3ddc84"
+              onClick={() => { haptic.light(); onNewPlan?.(component) }}
+            />
+          )}
+        </>
+      )}
+
+      {/* Scheda tecnica, con la foto della targhetta */}
+      {(specs.length > 0 || component.nameplate?.photo_url) && (
+        <>
+          <TabHeading>Scheda tecnica</TabHeading>
+          <div className="border-t" style={{ borderColor: 'var(--color-border-subtle)' }}>
+            {component.nameplate?.photo_url && (
+              <div className="flex items-center gap-[4vw] border-b"
+                style={{ ...padX, ...padRow, borderColor: 'var(--color-border-subtle)' }}>
+                <span className="font-mono text-[11px] uppercase tracking-wider text-faint" style={{ minWidth: '32vw' }}>
+                  Targhetta
+                </span>
+                <a href={component.nameplate.photo_url} target="_blank" rel="noopener"
+                  aria-label={`Foto della targhetta di ${component.name}`}
+                  className="block rounded-xl overflow-hidden press-scale"
+                  style={{ width: 120, height: 90, background: 'var(--color-surface-2)' }}>
+                  <img src={component.nameplate.photo_url} alt="" loading="lazy" className="w-full h-full object-cover" />
+                </a>
+              </div>
+            )}
+            {specs.map(([label, value]) => (
+              <div key={label} className="flex items-center gap-[4vw] border-b"
+                style={{ ...padX, ...padRow, borderColor: 'var(--color-border-subtle)' }}>
+                <span className="font-mono text-[11px] uppercase tracking-wider text-faint" style={{ minWidth: '32vw' }}>
+                  {label}
+                </span>
+                <span className="flex-1 text-[17px] text-themed break-words">{value}</span>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+
+      {component.notes && (
+        <>
+          <TabHeading>Note</TabHeading>
+          <p className="text-[16px] text-secondary leading-relaxed" style={{ ...padX, paddingBottom: '4vw' }}>
+            {component.notes}
+          </p>
+        </>
+      )}
+
+      {/* Un pezzo senza pezzi dentro può riceverne: in fondo, non in mezzo */}
+      {!parent && pieces.length === 0 && canEdit && (
+        <div style={{ marginTop: '6vw' }}>
+          <TabActionRow
+            icon={Plus}
+            label="Aggiungi pezzo dentro"
+            onClick={() => { haptic.light(); onAddChild?.(component) }}
+          />
+        </div>
+      )}
+
       <div style={{ height: '8vw' }} />
 
       {picking && (
@@ -463,7 +468,7 @@ export default function MachineComponentsTab({
     return map
   }, [logs])
 
-  // Albero a due livelli. Un pezzo con un gruppo che non c'è (non
+  // Albero a due livelli. Un pezzo dentro un pezzo che non c'è (non
   // dovrebbe succedere: ON DELETE SET NULL) sale al primo livello.
   const { top, childrenOf } = useMemo(() => {
     const ids = new Set(components.map(c => c.id))
@@ -489,13 +494,13 @@ export default function MachineComponentsTab({
             icon={<Package size={44} style={{ margin: '0 auto' }} className="text-faint" />}
             title="Nessun pezzo registrato"
             subtitle={canEdit
-              ? 'Sciacquatrice, riempitrice, tappatore: aggiungi i gruppi che vedi, poi dentro ognuno i suoi pezzi. Ognuno avrà la sua scheda, i suoi documenti e i suoi piani.'
+              ? 'Sciacquatrice, riempitrice, tappatore: aggiungi i pezzi che vedi. Dentro ognuno puoi aggiungerne altri, come le valvole della riempitrice.'
               : "Pompe, motori, quadri: quando vengono registrati, qui trovi la loro scheda, i loro documenti e le loro segnalazioni."}
           />
         </TabEmptyFrame>
         {canEdit && (
           <div style={{ marginTop: '6vw' }}>
-            <TabActionRow icon={Plus} label="Aggiungi gruppo o pezzo"
+            <TabActionRow icon={Plus} label="Aggiungi pezzo"
               onClick={() => { haptic.light(); onAddComponent?.(null) }} />
           </div>
         )}
@@ -536,12 +541,10 @@ export default function MachineComponentsTab({
     )
   }
 
-  const groups = top.filter(c => (childrenOf[c.id] || []).length > 0).length
-
   return (
     <div>
       <TabHeading>
-        {groups > 0 ? `${groups} grupp${groups === 1 ? 'o' : 'i'} · ` : ''}{components.length} pezzi
+        {components.length} pezz{components.length === 1 ? 'o' : 'i'}
       </TabHeading>
       {top.map(c => (
         <div key={c.id}>
@@ -564,7 +567,7 @@ export default function MachineComponentsTab({
       ))}
       <div className="border-b" style={{ borderColor: 'var(--color-border-subtle)' }} />
       {canEdit && (
-        <TabActionRow icon={Plus} label="Aggiungi gruppo o pezzo"
+        <TabActionRow icon={Plus} label="Aggiungi pezzo"
           onClick={() => { haptic.light(); onAddComponent?.(null) }} />
       )}
     </div>

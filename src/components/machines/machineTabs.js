@@ -1,23 +1,30 @@
 /**
- * Le sei schede della scheda macchina, in ordine di lettura:
- * cosa non va adesso → di che pezzo si tratta → cosa si vede → cosa c'è
- * scritto → cosa è stato fatto → cosa va fatto.
+ * Le quattro schede della scheda macchina (v5.38; erano sei).
  *
- * `Pezzi` sta subito dopo le segnalazioni e non in fondo: davanti alla
- * macchina la seconda domanda è quasi sempre "quale pezzo", e da lì si
- * scatta la foto o si registra l'intervento su quel pezzo.
+ *   Documenti     — schemi, manuali, scheda tecnica e foto: quello che
+ *                   si cerca arrivando davanti alla macchina col QR. È la
+ *                   scheda d'apertura.
+ *   Pezzi         — "di quale pezzo si tratta", e da lì foto, file,
+ *                   intervento e guasto su quel pezzo.
+ *   Segnalazioni  — cosa non va adesso, e sotto lo storico di cosa è
+ *                   stato fatto.
+ *   Manutenzione  — i piani, scaduti in cima.
+ *
+ * Foto e Storico non sono più schede proprie: con sei colonne le
+ * etichette erano "Segnal." e "Manut." a 9px, illeggibili con i guanti.
+ * Con quattro si scrivono per intero.
  */
 
-import { AlertTriangle, Package, Images, FileText, Clock, ShieldCheck } from 'lucide-react'
+import { AlertTriangle, Package, FileText, ShieldCheck } from 'lucide-react'
 
 export const MACHINE_TABS = [
-  { id: 'segnalazioni', label: 'Segnal.', icon: AlertTriangle },
+  { id: 'documenti', label: 'Documenti', icon: FileText },
   { id: 'componenti', label: 'Pezzi', icon: Package },
-  { id: 'foto', label: 'Foto', icon: Images },
-  { id: 'documenti', label: 'Doc', icon: FileText },
-  { id: 'storico', label: 'Storico', icon: Clock },
-  { id: 'manutenzioni', label: 'Manut.', icon: ShieldCheck },
+  { id: 'segnalazioni', label: 'Segnalazioni', icon: AlertTriangle },
+  { id: 'manutenzioni', label: 'Manutenzione', icon: ShieldCheck },
 ]
+
+export const DEFAULT_MACHINE_TAB = 'documenti'
 
 /**
  * Spaziature inline della scheda macchina.

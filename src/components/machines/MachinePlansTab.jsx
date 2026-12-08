@@ -108,7 +108,7 @@ export default function MachinePlansTab({ plans, planLastLogs, loading, onConfir
                 </span>
               )}
               <p className="font-mono text-[11px] uppercase tracking-wider text-faint truncate" style={{ marginTop: 6 }}>
-                Ogni {plan.frequency_days}g · {plan.assigned_to_name || 'Non assegnato'}
+                Ogni {plan.frequency_days}g · {plan.assigned_to_name || 'Da assegnare'}
               </p>
             </div>
             <div className="text-right shrink-0">
@@ -149,7 +149,7 @@ export default function MachinePlansTab({ plans, planLastLogs, loading, onConfir
                 </span>
               )}
               <p className="font-mono text-[11px] uppercase tracking-wider text-faint truncate" style={{ marginTop: 6 }}>
-                Ogni {plan.frequency_days}g · {plan.assigned_to_name || 'Non assegnato'}
+                Ogni {plan.frequency_days}g · {plan.assigned_to_name || 'Da assegnare'}
               </p>
             </div>
             <div className="text-right shrink-0">

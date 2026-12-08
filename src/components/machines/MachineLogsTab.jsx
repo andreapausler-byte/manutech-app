@@ -1,7 +1,11 @@
 /**
  * MachineLogsTab — Lo storico degli interventi
  *
- * Cosa è già stato fatto su questa macchina, in ordine di data. La
+ * Cosa è già stato fatto su questa macchina, in ordine di data. Dalla
+ * v5.38 non è più un tab suo: sta in fondo al tab Segnalazioni, sotto
+ * quelle aperte e le concluse — "cosa non va" e "cosa è stato fatto"
+ * sono la stessa storia. Senza interventi non mostra niente: lo stato
+ * vuoto è già quello delle segnalazioni. La
  * colonna data a sinistra rende il ritmo leggibile a colpo d'occhio:
  * quattro interventi in un mese si vedono senza leggere i titoli.
  *
@@ -18,11 +22,10 @@
  */
 
 import { useMemo, useState } from 'react'
-import { Wrench, Shield, AlertTriangle, StickyNote, ChevronRight } from 'lucide-react'
+import { Shield, AlertTriangle, StickyNote, ChevronRight } from 'lucide-react'
 import { formatDateParts } from '../../lib/constants'
-import { TabHeading, TabActionRow, TabEmptyFrame } from './MachineTabParts'
+import { TabHeading, TabActionRow } from './MachineTabParts'
 import { padX, padRow } from './machineTabs'
-import { EmptyState } from '../ui'
 import ComponentPill from './ComponentPill'
 import LogAttachmentsList from './LogAttachmentsList'
 import { useHaptic } from '../../hooks/useHaptic'
@@ -57,22 +60,12 @@ export default function MachineLogsTab({ logs, loading, onOpenLog }) {
     )
   }
 
-  if (logs.length === 0) {
-    return (
-      <TabEmptyFrame>
-        <EmptyState
-          icon={<Wrench size={44} style={{ margin: "0 auto" }} className="text-faint" />}
-          title="Nessun intervento registrato"
-          subtitle="Ogni segnalazione risolta da qui finisce nello storico, con durata e ricambi."
-        />
-      </TabEmptyFrame>
-    )
-  }
+  if (logs.length === 0) return null
 
   return (
     <div>
       <TabHeading>
-        Ultimi {logs.length}{mtbf ? ` · MTBF ${mtbf} giorni` : ''}
+        Storico interventi · {logs.length}{mtbf ? ` · un guasto ogni ${mtbf} giorni` : ''}
       </TabHeading>
 
       {visible.map(log => {

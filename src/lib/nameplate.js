@@ -5,18 +5,23 @@
  *   { text, fields, photo_url, source: 'manuale' | 'ai',
  *     updated_at, updated_by, updated_by_name }
  *
- * Oggi si scrive solo `text`, a mano. `fields` e `photo_url` arriveranno
- * con la lettura della targhetta dalla foto: chi scrive il testo non li
- * deve cancellare.
+ * Dal telefono si scatta la foto (`photo_url`) e, se si vuole, si scrive
+ * il testo. `fields` arriverà con la lettura della targhetta dalla foto:
+ * chi scrive il testo non lo deve cancellare.
  */
 
-/** Il nuovo `nameplate` dopo una modifica del testo; quello di prima se il testo non è cambiato. */
-export function buildNameplate(previous, text, user) {
+/**
+ * Il nuovo `nameplate` dopo una modifica del testo o una foto nuova;
+ * quello di prima se non è cambiato niente.
+ */
+export function buildNameplate(previous, text, user, photoUrl = null) {
   const clean = (text || '').trim()
   const prevText = (previous?.text || '').trim()
-  if (clean === prevText) return previous || null
+  const newPhoto = !!photoUrl && photoUrl !== previous?.photo_url
+  if (clean === prevText && !newPhoto) return previous || null
   const rest = { ...(previous || {}) }
   delete rest.text
+  if (newPhoto) rest.photo_url = photoUrl
   const hasOther = rest.fields && Object.keys(rest.fields).length > 0
   if (!clean && !hasOther && !rest.photo_url) return null
   return {

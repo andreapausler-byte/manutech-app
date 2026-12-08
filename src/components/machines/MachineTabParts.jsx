@@ -34,6 +34,36 @@ export function TabEmptyFrame({ children }) {
   return <div style={{ ...padX, paddingTop: '10vw' }}>{children}</div>
 }
 
+/**
+ * Azioni principali a griglia, due per riga: con quattro azioni in fila
+ * da 68px il contenuto partiva a metà schermo. Bottoni da 84px, icona
+ * grande, colore per azione: si riconoscono senza leggere.
+ */
+export function ActionGrid({ actions }) {
+  return (
+    <div className="grid grid-cols-2 gap-[2.5vw]" style={{ ...padX, paddingTop: '1vw', paddingBottom: '3vw' }}>
+      {actions.map(a => (
+        <button
+          key={a.label}
+          type="button"
+          onClick={a.onClick}
+          disabled={a.disabled}
+          className="flex flex-col items-center justify-center gap-1.5 press-scale transition-colors disabled:opacity-50"
+          style={{
+            minHeight: 84, borderRadius: 16, padding: '8px 6px',
+            background: `color-mix(in srgb, ${a.tone} 12%, transparent)`,
+            border: `1px solid color-mix(in srgb, ${a.tone} 30%, transparent)`,
+            color: a.tone,
+          }}
+        >
+          <a.icon size={26} strokeWidth={2} />
+          <span className="text-[15px] font-bold leading-tight text-center">{a.label}</span>
+        </button>
+      ))}
+    </div>
+  )
+}
+
 export function TabActionRow({ icon: Icon, label, onClick, tone }) {
   return (
     <button

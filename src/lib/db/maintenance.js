@@ -42,9 +42,20 @@ async function writeLog(log, merge) {
   return { ...log, ...merge(log, { hasExtraData: true }) }
 }
 
-// Demo: i piani restano nel localStorage, con pezzo e macchina accanto
-// come li restituirebbe la select con join di Supabase.
+// Demo: piani e interventi restano nel localStorage, con pezzo e
+// macchina accanto come li restituirebbe la select con join di Supabase.
 const DEMO_PLANS = 'manutech_maintenance_plans'
+const DEMO_LOGS = 'manutech_maintenance_logs'
+function demoLogs(filter = () => true) {
+  const comps = Object.fromEntries(getStore('manutech_components').map(c => [c.id, c]))
+  return getStore(DEMO_LOGS)
+    .filter(filter)
+    .map(l => {
+      const c = l.component_id ? comps[l.component_id] : null
+      return { ...l, component: c ? { id: c.id, name: c.name, type: c.type } : null }
+    })
+    .sort((a, b) => new Date(b.performed_at) - new Date(a.performed_at))
+}
 function demoPlans(machineId) {
   const comps = Object.fromEntries(getStore('manutech_components').map(c => [c.id, c]))
   const machinesById = Object.fromEntries(getStore(KEYS.machines).map(m => [m.id, m]))
@@ -225,7 +236,7 @@ export const maintenance = {
       if (error) throw error
       return data || []
     }
-    return []
+    return demoLogs(l => l.machine_id === machineId)
   },
 
   async getLastLogForPlan(planId) {
@@ -235,7 +246,7 @@ export const maintenance = {
       if (error) throw error
       return data
     }
-    return null
+    return demoLogs(l => l.plan_id === planId)[0] || null
   },
 
   async getAllMaintenanceLogs() {
@@ -245,7 +256,7 @@ export const maintenance = {
       if (error) throw error
       return data || []
     }
-    return []
+    return demoLogs()
   },
 
   async createMaintenanceLog(log) {
@@ -278,7 +289,12 @@ export const maintenance = {
       if (error) throw error
       return data
     }
-    return { ...log, id: `ml-${Date.now()}`, created_at: new Date().toISOString() }
+    const created = {
+      ...log, id: `ml-${Date.now()}`, created_at: new Date().toISOString(),
+      performed_at: log.performed_at || new Date().toISOString(),
+    }
+    setStore(DEMO_LOGS, [...getStore(DEMO_LOGS), created])
+    return created
   },
 
   // Riavvia l'indicizzazione knowledge-base via edge function `ingest-knowledge`.

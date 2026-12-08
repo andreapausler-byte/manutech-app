@@ -6,7 +6,10 @@
  * spalmata nell'intestazione e non ci stava più.
  *
  * Le foto promosse in galleria vivono in `machines.attachments` come
- * categoria `foto`: qui sono escluse, il loro posto è il tab Foto.
+ * categoria `foto`: qui sono escluse, perché sotto questo elenco la
+ * scheda macchina mostra già la galleria (v5.38, il tab Foto non c'è più).
+ * La foto della targhetta invece compare nella scheda tecnica: è lì che
+ * si cercano matricola e dati di targa.
  *
  * v5.38 — I file sono in ordine di urgenza davanti alla macchina: prima
  * gli schemi elettrici, poi i manuali, poi il resto. Con più di tre file
@@ -188,13 +191,26 @@ export default function MachineDocsTab({ machine, attachments, onUpload, uploadi
         />
       )}
 
-      {specs.length > 0 && (
+      {(specs.length > 0 || machine.nameplate?.photo_url) && (
         <>
           <TabHeading>Scheda tecnica</TabHeading>
           <div
             className="rounded-2xl overflow-hidden card-elevated divide-y"
             style={{ margin: '0 4vw', borderColor: 'var(--color-border-subtle)' }}
           >
+            {machine.nameplate?.photo_url && (
+              <div className="flex items-center gap-[4vw]" style={{ ...padX, ...padRow }}>
+                <span className="font-mono text-[11px] uppercase tracking-wider text-faint w-[26vw] max-w-[110px] shrink-0">
+                  Targhetta
+                </span>
+                <a href={machine.nameplate.photo_url} target="_blank" rel="noopener"
+                  aria-label={`Foto della targhetta di ${machine.name}`}
+                  className="block rounded-xl overflow-hidden press-scale"
+                  style={{ width: 140, height: 105, background: 'var(--color-surface-2)' }}>
+                  <img src={machine.nameplate.photo_url} alt="" loading="lazy" className="w-full h-full object-cover" />
+                </a>
+              </div>
+            )}
             {specs.map(([label, value]) => (
               <div key={label} className="flex items-start gap-[4vw]" style={{ ...padX, ...padRow }}>
                 <span className="font-mono text-[11px] uppercase tracking-wider text-faint w-[26vw] max-w-[110px] shrink-0">
