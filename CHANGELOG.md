@@ -6,6 +6,26 @@ Il formato segue [Keep a Changelog](https://keepachangelog.com/it/1.1.0/) e il v
 
 ---
 
+## [Unreleased] — v5.44 — Scadenze contate sul calendario
+
+Migration 072 (`docs/MIGRATION-072.md`).
+
+### Fixed
+- **Le scadenze delle manutenzioni si contano in giorni di calendario, in ora italiana.** Prima si contavano a blocchi di 24 ore dall'ora dell'ultimo intervento: un piano da 180 giorni fatto il 10 giugno alle 15 «scadeva oggi» fino alle 15 dell'8 dicembre, anche se in calendario era scaduto il 7. Ora:
+  - scadenza = giorno dell'ultimo intervento (o della creazione) + N giorni;
+  - «Scade oggi» vuol dire oggi in calendario, «Scaduta da 1g» vuol dire ieri.
+- Vale ovunque, con lo stesso calcolo: semaforo e mappa, tab «Oggi» del tecnico, dashboard, scheda macchina, notifiche di scadenza, KPI «piani scaduti», riepilogo settimanale via email, assistente AI e connettore di Claude.
+- L'8/12 cambiavano di un giorno 8 piani su 26, tutti in anticipo: per esempio i tre controlli del chiller HIROSS passano da «Scade oggi» a «Scaduta da 1g».
+- Dashboard admin, dashboard mobile e scheda macchina in console mostravano «Scaduta da 0g» per un piano che scade oggi: ora «Scade oggi», come il resto dell'app.
+
+### Note tecniche
+- `src/lib/maintenanceStatus.js`: `romeDay`, `planDue`, `planDaysLeft`, `dueLabel`; `getTrafficLight` le usa. Le tre copie del semaforo (AdminDashboard, MachineDetailSheet, MobileDashboard), `useAutoNotifications` e `technicianToday` passano da qui e tengono solo i loro colori.
+- `supabase/functions/_shared/planDue.ts`: lo stesso calcolo per le Edge Functions (`mcp`, `send-weekly-digest`). App e funzioni danno lo stesso numero su 2000 casi a caso e sui 26 piani veri.
+- Migration 072: `plan_due_date(timestamptz, int)` e `plan_days_left(timestamptz, int)`; `check_maintenance_deadlines`, `get_optimization_dashboard`, `get_machine_history`, `get_assistant_maintenance_plans_overview`, `get_assistant_strategic_insights` le usano. Provata su Postgres locale (applicazione, notifiche, assistente, KPI, rollback e riapplicazione).
+- Test: `supabase/functions/mcp/lib.test.ts` (cambio d'ora, mezzanotte italiana vs UTC).
+
+---
+
 ## [Unreleased] — v5.43 — ManuTech si collega a Claude (server MCP)
 
 Nessuna migration. Va attivato dal pannello Supabase: passi in `docs/MCP-SERVER.md`.

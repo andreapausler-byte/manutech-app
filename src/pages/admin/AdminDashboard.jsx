@@ -10,18 +10,18 @@ import ResolutionChart from './dashboard/ResolutionChart'
 import TeamWorkload from './dashboard/TeamWorkload'
 import ActivityFeed from './dashboard/ActivityFeed'
 import MaintenanceSummary from './dashboard/MaintenanceSummary'
+import { planDaysLeft, dueLabel } from '../../lib/maintenanceStatus'
 
 const NAV_ITEM = findNavItem('dashboard')
 
-const daysBetween = (d1, d2) => Math.floor((new Date(d2) - new Date(d1)) / (1000 * 60 * 60 * 24))
-
+// Giorni di calendario italiani, come in tutta l'app (lib/maintenanceStatus).
+// Qui restano solo i colori di questa schermata.
 function getTrafficLight(plan, lastLog) {
-  const lastDate = lastLog?.performed_at || plan.created_at
-  const daysSince = daysBetween(lastDate, new Date())
-  const daysLeft = plan.frequency_days - daysSince
-  if (daysLeft <= 0) return { label: `Scaduta da ${Math.abs(daysLeft)}g`, color: '#ff5c5c', daysLeft }
-  if (daysLeft <= 7) return { label: `Scade tra ${daysLeft}g`, color: '#ffaa2c', daysLeft }
-  return { label: `Tra ${daysLeft}g`, color: '#3ddc84', daysLeft }
+  const daysLeft = planDaysLeft(plan, lastLog)
+  const label = dueLabel(daysLeft)
+  if (daysLeft <= 0) return { label, color: '#ff5c5c', daysLeft }
+  if (daysLeft <= 7) return { label, color: '#ffaa2c', daysLeft }
+  return { label, color: '#3ddc84', daysLeft }
 }
 
 export default function AdminDashboard({ onNavigate }) {

@@ -3,7 +3,7 @@
  * `deno test` senza Supabase.
  */
 
-export const DAY_MS = 24 * 60 * 60 * 1000
+import { planDueDays } from '../_shared/planDue.ts'
 
 // Le cartelle documenti: stessa whitelist di `add_machine_attachment` (071)
 // e stesse etichette di src/lib/machineDocCategories.js.
@@ -39,22 +39,20 @@ export const isUuid = (s: unknown): boolean =>
 
 /**
  * Semaforo di un piano: la stessa regola di src/lib/maintenanceStatus.js
- * (rosso se scaduto o scade oggi, ambra nell'ultima settimana).
+ * (rosso se scaduto o scade oggi, ambra nell'ultima settimana), in giorni
+ * di calendario italiani (`_shared/planDue.ts`, migration 072).
  */
 export function planDue(
   plan: { frequency_days: number; created_at: string },
   lastDoneAt: string | null,
-  now = new Date(),
+  now: Date = new Date(),
 ) {
-  const base = lastDoneAt || plan.created_at
-  const daysSince = Math.floor((now.getTime() - new Date(base).getTime()) / DAY_MS)
-  const daysLeft = plan.frequency_days - daysSince
-  const due = new Date(new Date(base).getTime() + plan.frequency_days * DAY_MS)
+  const { daysLeft, dueDate } = planDueDays(lastDoneAt || plan.created_at, plan.frequency_days, now)
   const status = daysLeft <= 0 ? 'scaduta' : daysLeft <= 7 ? 'in_scadenza' : 'in_regola'
   const label = daysLeft < 0 ? `Scaduta da ${-daysLeft} g`
     : daysLeft === 0 ? 'Scade oggi'
     : `Scade tra ${daysLeft} g`
-  return { due_date: due.toISOString().slice(0, 10), days_left: daysLeft, status, label }
+  return { due_date: dueDate, days_left: daysLeft, status, label }
 }
 
 type Comp = { id: string; parent_id: string | null; name: string; [k: string]: unknown }

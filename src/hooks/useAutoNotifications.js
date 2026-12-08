@@ -16,6 +16,7 @@
 
 import { useEffect, useCallback, useRef } from 'react'
 import { db } from '../lib/supabase'
+import { planDaysLeft } from '../lib/maintenanceStatus'
 
 const SENT_KEY = 'manutech_auto_notifs_sent'
 const CHECK_INTERVAL = 5 * 60 * 1000 // Ogni 5 minuti
@@ -56,10 +57,8 @@ export function useAutoNotifications(userId, _userRole) {
 
         for (const plan of plans) {
           const lastLog = await db.getLastLogForPlan(plan.id)
-          const lastDate = lastLog?.performed_at || plan.created_at
           const lastLogKey = lastLog?.performed_at || plan.created_at
-          const daysSince = Math.floor((Date.now() - new Date(lastDate).getTime()) / (1000 * 60 * 60 * 24))
-          const daysLeft = plan.frequency_days - daysSince
+          const daysLeft = planDaysLeft(plan, lastLog)
 
           // Chi deve ricevere la notifica?
           const targetUser = plan.assigned_to || null
@@ -69,7 +68,7 @@ export function useAutoNotifications(userId, _userRole) {
             await db.addNotification({
               type: 'maintenance_overdue',
               title: `⚠️ Manutenzione scaduta: ${plan.name}`,
-              body: `${machine.name} — scaduta da ${Math.abs(daysLeft)} giorni. Intervento urgente richiesto.`,
+              body: `${machine.name} — ${daysLeft === 0 ? 'scade oggi' : `scaduta da ${-daysLeft} giorn${daysLeft === -1 ? 'o' : 'i'}`}. Intervento urgente richiesto.`,
               report_id: null,
               from_user: null,
               target_user: targetUser,

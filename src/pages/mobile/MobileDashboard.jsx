@@ -21,16 +21,16 @@ import {
   Zap, Timer, Shield, Cog, Clock, X, Camera,
   FileText, Paperclip, Play, User, Trophy, Flame
 } from 'lucide-react'
+import { planDaysLeft, dueLabel } from '../../lib/maintenanceStatus'
 
-const daysBetween = (d1, d2) => Math.floor((new Date(d2) - new Date(d1)) / (1000 * 60 * 60 * 24))
-
+// Giorni di calendario italiani, come in tutta l'app (lib/maintenanceStatus).
+// Qui restano solo i colori di questa schermata.
 function getTrafficLight(plan, lastLog) {
-  const lastDate = lastLog?.performed_at || plan.created_at
-  const daysSince = daysBetween(lastDate, new Date())
-  const daysLeft = plan.frequency_days - daysSince
-  if (daysLeft <= 0) return { label: `Scaduta da ${Math.abs(daysLeft)}g`, color: '#ef4444', daysLeft, urgent: true }
-  if (daysLeft <= 7) return { label: `Scade tra ${daysLeft}g`, color: '#f59e0b', daysLeft, urgent: true }
-  return { label: `Tra ${daysLeft}g`, color: '#22c55e', daysLeft, urgent: false }
+  const daysLeft = planDaysLeft(plan, lastLog)
+  const label = dueLabel(daysLeft)
+  if (daysLeft <= 0) return { label, color: '#ef4444', daysLeft, urgent: true }
+  if (daysLeft <= 7) return { label, color: '#f59e0b', daysLeft, urgent: true }
+  return { label, color: '#22c55e', daysLeft, urgent: false }
 }
 
 // ── Section Header ──

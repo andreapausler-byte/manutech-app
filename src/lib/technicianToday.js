@@ -17,7 +17,7 @@
  * 15/5). Funzioni pure: niente fetch, niente React.
  */
 
-import { getTrafficLight } from './maintenanceStatus'
+import { getTrafficLight, planDue } from './maintenanceStatus'
 import { isTerminalStatus, formatTicketId, timeAgo } from './constants'
 
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -120,8 +120,7 @@ function maintenanceItems(plans, lastLogs, userId) {
     if (!p || !p.frequency_days) continue
     const lastLog = lastLogs?.[p.id] || null
     const light = getTrafficLight(p, lastLog)
-    const baseDate = lastLog?.performed_at || p.created_at
-    const due = new Date(new Date(baseDate).getTime() + p.frequency_days * DAY_MS)
+    const due = planDue(p, lastLog).dueDate
     const takenByMe = p.current_status === 'in_corso' && p.taken_by === userId
     const mine = p.assigned_to === userId || p.taken_by === userId || (!p.assigned_to && !p.taken_by)
 

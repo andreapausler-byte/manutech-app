@@ -11,6 +11,7 @@
  */
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { planDueDays } from '../_shared/planDue.ts'
 
 // ── Helpers ──
 
@@ -130,9 +131,8 @@ function computeKPI(data: OrgDigestData): KPIStats {
       new Date(b.performed_at as string).getTime() - new Date(a.performed_at as string).getTime()
     )[0]
 
-    const lastDate = lastLog ? new Date(lastLog.performed_at as string).getTime() : new Date(plan.created_at as string).getTime()
-    const freqMs = (plan.frequency_days as number) * 86400000
-    const daysLeft = Math.ceil((lastDate + freqMs - now) / 86400000)
+    const lastDate = (lastLog ? lastLog.performed_at : plan.created_at) as string
+    const { daysLeft } = planDueDays(lastDate, plan.frequency_days as number, now)
 
     if (daysLeft <= 0) maintenanceOverdue++
     else if (daysLeft <= 7) maintenanceWarning++
@@ -203,8 +203,8 @@ function computeTechDigest(
     const lastLog = planLogs.sort((a, b) =>
       new Date(b.performed_at as string).getTime() - new Date(a.performed_at as string).getTime()
     )[0]
-    const lastDate = lastLog ? new Date(lastLog.performed_at as string).getTime() : new Date(plan.created_at as string).getTime()
-    const daysLeft = Math.ceil((lastDate + (plan.frequency_days as number) * 86400000 - now) / 86400000)
+    const lastDate = (lastLog ? lastLog.performed_at : plan.created_at) as string
+    const { daysLeft } = planDueDays(lastDate, plan.frequency_days as number, now)
     if (daysLeft <= 7) {
       overdueMaintenancePlans.push({
         name: plan.name as string,
