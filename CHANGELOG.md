@@ -27,6 +27,7 @@ Nessuna migration. Va attivato dal pannello Supabase: passi in `docs/MCP-SERVER.
 - `src/components/layout/OAuthConsentPage.jsx` + route in `App.jsx` (`supabase.auth.oauth.getAuthorizationDetails` / `approveAuthorization` / `denyAuthorization`).
 - Test: `supabase/functions/mcp/lib.test.ts` (`deno test`).
 - Decisione: `docs/decisions/ADR-013-mcp-server.md`.
+- Deploy delle funzioni (`.github/workflows/deploy-supabase-functions.yml`): CLI di Supabase fissata alla 3.5.0 e `--yes` su `secrets set` e `functions deploy`. La 3.5 chiede conferma prima di toccare la produzione e, senza terminale, si fermava senza pubblicare niente; con `latest` capitava anche un «rate limit exceeded» di GitHub.
 
 ---
 

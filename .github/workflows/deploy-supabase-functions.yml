@@ -35,7 +35,11 @@ jobs:
       - name: Setup Supabase CLI
         uses: supabase/setup-cli@v1
         with:
-          version: latest
+          # Versione fissata: con `latest` l'action interroga l'API di GitHub
+          # e a volte prende "rate limit exceeded"; e una versione nuova può
+          # cambiare comportamento senza preavviso (la 3.5 chiede conferma).
+          # Per aggiornare: cambia il numero e controlla un deploy.
+          version: 3.5.0
 
       - name: Verify required secrets
         run: |
@@ -59,7 +63,9 @@ jobs:
             ARGS+=("ANTHROPIC_API_KEY=$ANTHROPIC_API_KEY")
           fi
           if [ ${#ARGS[@]} -gt 0 ]; then
-            supabase secrets set "${ARGS[@]}"
+            # --yes: dalla CLI 3.5 le modifiche al progetto in produzione
+            # chiedono conferma, e qui nessuno può rispondere.
+            supabase secrets set --yes "${ARGS[@]}"
             echo "✓ ${#ARGS[@]} secrets Edge Function aggiornati"
           else
             echo "ℹ Nessun GitHub secret API presente: skip (i secrets Supabase restano quelli attuali)"
@@ -92,7 +98,7 @@ jobs:
             fi
             if [ -d "supabase/functions/$fn" ]; then
               echo "▶ Deploying $fn..."
-              supabase functions deploy "$fn" --project-ref "$SUPABASE_PROJECT_REF"
+              supabase functions deploy "$fn" --project-ref "$SUPABASE_PROJECT_REF" --yes
             else
               echo "::error::Funzione '$fn' non trovata in supabase/functions/"
               exit 1
