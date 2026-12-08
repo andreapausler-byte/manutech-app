@@ -6,6 +6,42 @@ Il formato segue [Keep a Changelog](https://keepachangelog.com/it/1.1.0/) e il v
 
 ---
 
+## [Unreleased] — v5.39 — La scheda macchina serve a completare la macchina
+
+Nessuna migration: tutto passa dalle RPC già in produzione (`add_machine_attachment`, `create_maintenance_log`).
+
+### Changed
+- **Barra in fondo alla scheda macchina: Carica e Registra** al posto di Rapido e Segnala. Davanti alla macchina il tecnico ci viene per arricchirla, non per aprire ticket.
+  - **Carica** apre «Cosa carichi?»: Scatta foto, Foto dal telefono, poi le cartelle documenti.
+  - **Registra** apre «Registra intervento» per la macchina intera. Il foglio chiede:
+    - cosa hai fatto (l'unica cosa obbligatoria);
+    - **Su**: tutta la macchina o un pezzo, come nel nuovo piano;
+    - quanto ci hai messo, a chip (15 min, 30 min, 1 ora, 2 ore, 4 ore) oppure in minuti;
+    - note;
+    - foto e documenti.
+
+    Finisce nello storico interventi, nel tab Segnalazioni.
+  - Con un pezzo aperto la barra si toglie: il pezzo ha già le sue quattro azioni in cima.
+- **Segnala un guasto** ora è una riga nel tab Segnalazioni, con la macchina già compilata; resta anche nella scheda del pezzo. La segnalazione rapida resta sul + delle altre schermate.
+- «Registra intervento» dalla scheda di un pezzo usa lo stesso foglio, a misura di guanti: campi da 60px e durata a chip.
+- Tab Documenti: tolta la riga «Carica documento», doppione del tasto Carica a un dito di distanza.
+
+### Added
+- **Foto dal telefono**: prima mancava il modo di caricare una foto già scattata.
+  - Nella galleria della scheda, accanto a «Scatta», c'è il riquadro **«Carica»**.
+  - Nel foglio «Cosa carichi?» c'è la riga **«Foto dal telefono»**, anche dalla scheda di un pezzo.
+
+  Si scelgono più foto insieme. Partono una alla volta (sulla rete di stabilimento dieci upload insieme vanno in timeout) e il messaggio conta «foto 2 di 5». Se una non passa, le altre vanno avanti e alla fine si dice quante mancano.
+
+### Note tecniche
+- `useMachineUpload` ha una sola pipeline per uno o più file, con `uploadPhotos(componente)`. `uploadDocument('foto')` porta lì.
+- I nomi dei file in storage hanno un suffisso casuale: due foto nello stesso millisecondo non si sovrascrivono.
+- `WorkLogSheet` sostituisce il modale «Intervento sul pezzo» dentro `MobileMachineDetail`.
+- `pieceOptions` (la scelta «Su») è condivisa con `PlanFormSheet`.
+- Il pezzo aperto nel tab Pezzi lo tiene la scheda (`openId` / `onOpenIdChange`), per sapere quando togliere la barra.
+
+---
+
 ## [Unreleased] — v5.38 — Le macchine si aggiornano dal campo
 
 Runbook: `docs/MIGRATION-071.md`. La migration **071** va eseguita a mano **prima del merge**. Senza la 071 il telefono si vede come prima, ma quando un tecnico crea o modifica una macchina o un componente compare il messaggio «va eseguita la migration 071».

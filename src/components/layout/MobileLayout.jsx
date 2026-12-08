@@ -437,7 +437,6 @@ export default function MobileLayout({ initialReportId, initialMachineId }) {
           machine={selectedReport}
           onBack={goBack}
           onViewReport={openReport}
-          onQuickReport={openQuickReport}
           onNewReport={openNewReportForComponent}
           // Eliminare una macchina è da admin (migration 071): agli altri
           // il cestino non compare.

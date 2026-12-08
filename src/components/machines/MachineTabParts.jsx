@@ -9,11 +9,11 @@
  * Misure guanti: le righe d'azione sono da 68px, mai un link testuale.
  *
  * `CategorySheet` sta qui e non nel tab Doc da cui viene: la stessa
- * domanda ("in che cartella?") la fa ora anche il tab Pezzi, e due copie
+ * domanda ("cosa carichi?") la fa ora anche il tab Pezzi, e due copie
  * della lista cartelle sarebbero due liste che divergono.
  */
 
-import { X } from 'lucide-react'
+import { X, Images, Camera } from 'lucide-react'
 import { FIELD_DOC_CATEGORIES } from '../../lib/machineDocCategories'
 import { padX } from './machineTabs'
 
@@ -82,9 +82,39 @@ export function TabActionRow({ icon: Icon, label, onClick, tone }) {
 }
 
 // ──────────────────────────────────────────────────────────────
-// CategorySheet — "in che cartella?" prima di aprire il picker
+// CategorySheet — "cosa carichi?" prima di aprire il picker
 // ──────────────────────────────────────────────────────────────
-export function CategorySheet({ onPick, onClose }) {
+//
+// Prima le foto: è il file che si carica più spesso, e senza la riga
+// «Foto dal telefono» l'unico modo di aggiungerne una era scattarla di
+// nuovo. Con `onCapture` (il tasto Carica in fondo alla scheda) c'è anche
+// «Scatta foto», così da lì si arriva a tutto. Sotto, le cartelle
+// documenti.
+const PHOTO_OPTION = { id: 'foto', label: 'Foto dal telefono', desc: 'Dalla galleria, anche più di una' }
+
+function PhotoRow({ icon: Icon, label, desc, onClick }) {
+  return (
+    <button
+      onClick={onClick}
+      className="w-full flex items-center gap-[3vw] border-t text-left active:bg-surface-2 transition-colors"
+      style={{ ...padX, minHeight: 76, borderColor: 'var(--color-border-subtle)' }}
+    >
+      <span
+        className="w-[52px] h-[52px] rounded-2xl flex items-center justify-center shrink-0"
+        style={{ background: 'rgba(167,139,250,0.14)' }}
+        aria-hidden="true"
+      >
+        <Icon size={26} style={{ color: '#a78bfa' }} />
+      </span>
+      <span className="flex-1 min-w-0" style={{ paddingTop: '2.5vw', paddingBottom: '2.5vw' }}>
+        <span className="block text-[18px] font-bold text-themed">{label}</span>
+        <span className="block text-[13px] text-muted" style={{ marginTop: 2 }}>{desc}</span>
+      </span>
+    </button>
+  )
+}
+
+export function CategorySheet({ onPick, onCapture, onClose }) {
   return (
     <div
       className="fixed inset-0 z-50 flex items-end justify-center"
@@ -100,7 +130,7 @@ export function CategorySheet({ onPick, onClose }) {
         onClick={e => e.stopPropagation()}
       >
         <div className="flex items-center gap-[3vw]" style={{ ...padX, paddingTop: '4vw', paddingBottom: '3vw' }}>
-          <h3 id="doc-category-title" className="flex-1 text-xl font-bold text-themed">In che cartella?</h3>
+          <h3 id="doc-category-title" className="flex-1 text-xl font-bold text-themed">Cosa carichi?</h3>
           <button
             onClick={onClose}
             aria-label="Annulla"
@@ -109,6 +139,19 @@ export function CategorySheet({ onPick, onClose }) {
             <X size={22} className="text-muted" />
           </button>
         </div>
+
+        {onCapture && (
+          <PhotoRow icon={Camera} label="Scatta foto" desc="Apre la fotocamera" onClick={onCapture} />
+        )}
+        <PhotoRow icon={Images} label={PHOTO_OPTION.label} desc={PHOTO_OPTION.desc}
+          onClick={() => onPick(PHOTO_OPTION.id)} />
+
+        <p
+          className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-faint border-t"
+          style={{ ...padX, paddingTop: '4vw', paddingBottom: '2vw', borderColor: 'var(--color-border-subtle)' }}
+        >
+          Documenti · PDF o foto
+        </p>
 
         {FIELD_DOC_CATEGORIES.map(cat => (
           <button

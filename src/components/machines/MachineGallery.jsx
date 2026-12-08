@@ -17,7 +17,7 @@
 
 import { useMemo, useState } from 'react'
 import {
-  Play, Star, ArrowUpRight, Camera,
+  Play, Star, ArrowUpRight, Camera, ImagePlus,
   MessageSquare, AlertTriangle, Wrench, CalendarClock, FileText, X, Package,
 } from 'lucide-react'
 import { timeAgo } from '../../lib/constants'
@@ -46,7 +46,7 @@ const FILTERS = [
 
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000
 
-export default function MachineGallery({ machine, onOpenReport, media = null, onCapture, capturing }) {
+export default function MachineGallery({ machine, onOpenReport, media = null, onCapture, onUploadPhotos, capturing }) {
   const toast = useToast()
   const haptic = useHaptic()
   // Se il feed arriva dall'alto l'hook locale gira a vuoto, invece di
@@ -72,9 +72,25 @@ export default function MachineGallery({ machine, onOpenReport, media = null, on
     return items
   }, [items, filter, recentSince])
 
-  // Il tasto Scatta sta solo nella vista completa: dentro "In evidenza"
+  // Scatta e Carica stanno solo nella vista completa: dentro "In evidenza"
   // o "Ultimi 30g" una foto nuova sparirebbe subito dal filtro attivo.
-  const showCapture = !!onCapture && filter === 'all'
+  const showCapture = (!!onCapture || !!onUploadPhotos) && filter === 'all'
+  // Lo spinner va sul riquadro toccato, non su entrambi.
+  const [lastAdd, setLastAdd] = useState(null)
+  const addTiles = (
+    <>
+      {onCapture && (
+        <AddTile icon={Camera} label="Scatta" ariaLabel="Scatta una foto per questa macchina"
+          busy={capturing && lastAdd === 'capture'} disabled={capturing}
+          onClick={() => { setLastAdd('capture'); onCapture() }} />
+      )}
+      {onUploadPhotos && (
+        <AddTile icon={ImagePlus} label="Carica" ariaLabel="Carica foto dal telefono"
+          busy={capturing && lastAdd === 'upload'} disabled={capturing}
+          onClick={() => { setLastAdd('upload'); onUploadPhotos() }} />
+      )}
+    </>
+  )
 
   const openItem = (item) => {
     haptic.light()
@@ -145,7 +161,7 @@ export default function MachineGallery({ machine, onOpenReport, media = null, on
         <>
           {showCapture && (
             <div className="grid grid-cols-2 gap-[3vw]">
-              <CaptureTile onCapture={onCapture} busy={capturing} />
+              {addTiles}
             </div>
           )}
           <p className="text-base text-faint text-center leading-relaxed" style={{ paddingTop: '6vw', paddingBottom: '10vw' }}>
@@ -153,14 +169,14 @@ export default function MachineGallery({ machine, onOpenReport, media = null, on
               ? 'Nessuna foto in evidenza. Tocca la stella su una foto per tenerla qui.'
               : filter === 'recent'
                 ? 'Nessuna foto negli ultimi 30 giorni.'
-                : 'Nessuna foto o video su questa macchina. Scatta la prima qui sopra, oppure allegane una a una segnalazione: finisce qui da sola.'}
+                : 'Nessuna foto o video su questa macchina. Scattane una o caricala dal telefono qui sopra; anche le foto delle segnalazioni finiscono qui da sole.'}
           </p>
         </>
       )}
 
       {!loading && visible.length > 0 && (
         <div className="grid grid-cols-2 gap-[3vw]">
-          {showCapture && <CaptureTile onCapture={onCapture} busy={capturing} />}
+          {showCapture && addTiles}
           {visible.map(item => (
             <MediaTile
               key={item.url}
@@ -219,30 +235,31 @@ export default function MachineGallery({ machine, onOpenReport, media = null, on
 }
 
 
-// ── CaptureTile ──────────────────────────────────────────
+// ── AddTile ──────────────────────────────────────────────
 //
 // Stessa forma di una miniatura, così sta nella griglia senza rompere
-// il ritmo: chi cerca la fotocamera la trova dove sono le foto.
+// il ritmo: chi cerca la fotocamera — o le foto già nel telefono — la
+// trova dove sono le foto. Scatta e Carica occupano insieme la prima riga.
 
-function CaptureTile({ onCapture, busy }) {
+function AddTile({ icon: Icon, label, ariaLabel, busy, disabled, onClick }) {
   return (
     <button
-      onClick={onCapture}
-      disabled={busy}
-      aria-label="Scatta una foto per questa macchina"
+      onClick={onClick}
+      disabled={disabled}
+      aria-label={ariaLabel}
       className="aspect-square rounded-2xl flex flex-col items-center justify-center gap-[2vw] press-scale transition-colors active:bg-surface-3"
       style={{
         border: '1px dashed var(--color-border-hover)',
         background: 'var(--color-surface-1)',
-        opacity: busy ? 0.6 : 1,
+        opacity: disabled ? 0.6 : 1,
       }}
     >
       {busy
         ? <div className="w-8 h-8 border-2 rounded-full animate-spin"
             style={{ borderColor: 'var(--color-border)', borderTopColor: 'var(--color-primary)' }} />
-        : <Camera size={34} strokeWidth={1.6} style={{ color: 'var(--color-primary)' }} />}
+        : <Icon size={34} strokeWidth={1.6} style={{ color: 'var(--color-primary)' }} />}
       <span className="font-mono text-[11px] uppercase tracking-wider" style={{ color: 'var(--color-primary)' }}>
-        {busy ? 'Carico…' : 'Scatta'}
+        {busy ? 'Carico…' : label}
       </span>
     </button>
   )
