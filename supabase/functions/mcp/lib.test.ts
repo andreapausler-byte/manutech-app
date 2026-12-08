@@ -24,6 +24,25 @@ Deno.test('planDue segue maintenanceStatus.js', () => {
   assertEquals(planDue(plan, '2026-12-05T10:00:00Z', now).due_date, '2026-12-12')
 })
 
+Deno.test('planDue conta i giorni di calendario italiani, non blocchi di 24 ore', () => {
+  // Il caso visto l'8/12: 180 giorni dal 10 giugno alle 15 italiane. In calendario è scaduto il 7.
+  const now = new Date('2026-12-08T13:35:00Z')
+  const fgas = planDue({ frequency_days: 180, created_at: '2026-01-01T00:00:00Z' }, '2026-06-10T13:00:00Z', now)
+  assertEquals([fgas.due_date, fgas.days_left, fgas.label], ['2026-12-07', -1, 'Scaduta da 1 g'])
+  // Fatto alle 23:50 italiane (22:50 UTC d'inverno): conta il giorno italiano, non quello UTC
+  const late = planDue({ frequency_days: 10, created_at: '2026-01-01T00:00:00Z' }, '2026-11-27T22:50:00Z', now)
+  assertEquals([late.due_date, late.days_left, late.label], ['2026-12-07', -1, 'Scaduta da 1 g'])
+  // Fatto a mezzanotte e mezza italiana (23:30 UTC del giorno prima): il giorno è quello italiano
+  const early = planDue({ frequency_days: 10, created_at: '2026-01-01T00:00:00Z' }, '2026-11-27T23:30:00Z', now)
+  assertEquals([early.due_date, early.days_left, early.label], ['2026-12-08', 0, 'Scade oggi'])
+  // A cavallo del cambio d'ora (25 ottobre): 60 giorni dall'8 ottobre (00:30 italiane) sono il 7 dicembre
+  const dst = planDue({ frequency_days: 60, created_at: '2026-01-01T00:00:00Z' }, '2026-10-07T22:30:00Z', now)
+  assertEquals(dst.due_date, '2026-12-07')
+  // Subito dopo la mezzanotte italiana dell'8 il piano del 7 è già scaduto da un giorno
+  const justAfter = planDue({ frequency_days: 10, created_at: '2026-01-01T00:00:00Z' }, '2026-11-27T12:00:00Z', new Date('2026-12-07T23:05:00Z'))
+  assertEquals(justAfter.days_left, -1)
+})
+
 Deno.test('componentTree: gruppi con i loro pezzi, orfani in cima', () => {
   const t = componentTree([
     { id: 'g1', parent_id: null, name: 'Riempitrice' },
