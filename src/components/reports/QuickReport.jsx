@@ -17,6 +17,7 @@ import QRScanner from '../media/QRScanner'
 import SuccessAnimation from '../ui/SuccessAnimation'
 import { useToast } from '../../hooks/useToast'
 import { useHaptic } from '../../hooks/useHaptic'
+import { assignOptions, defaultAssignMode, resolveCreationAssignment, notifyAssignedAtCreation } from '../../lib/assignment'
 import { ArrowLeft, Send, ChevronRight, Zap, MessageSquare, Camera, QrCode } from 'lucide-react'
 
 export default function QuickReport({ user, onBack, onCreated, preselectedMachine }) {
@@ -32,7 +33,7 @@ export default function QuickReport({ user, onBack, onCreated, preselectedMachin
   const [showSuccess, setShowSuccess] = useState(false)
   const [showNote, setShowNote] = useState(false)
   const [showQR, setShowQR] = useState(false)
-  const [assignMode, setAssignMode] = useState('none')
+  const [assignMode, setAssignMode] = useState(() => defaultAssignMode(user))
   const [assignTo, setAssignTo] = useState('')
   const [assignName, setAssignName] = useState('')
 
@@ -74,14 +75,9 @@ export default function QuickReport({ user, onBack, onCreated, preselectedMachin
         description += `\n\nNota operatore: ${note.trim()}`
       }
 
-      // Assegnazione
-      const assignee = assignMode === 'internal' && assignTo
-        ? users.find(u => u.id === assignTo) : null
-      const assignedToId = assignee ? assignee.id : null
-      const assignedToName = assignMode === 'external' && assignName.trim()
-        ? assignName.trim()
-        : assignee ? assignee.name : null
-      const reportStatus = assignedToId || assignedToName ? 'assegnata' : 'aperta'
+      // Assegnazione: chi crea ne diventa responsabile (lib/assignment.js)
+      const { assigned_to: assignedToId, assigned_to_name: assignedToName, status: reportStatus, assignee } =
+        resolveCreationAssignment({ mode: assignMode, assignTo, assignName, users, user })
 
       const created = await db.createReport({
         title: template.title,
@@ -102,6 +98,7 @@ export default function QuickReport({ user, onBack, onCreated, preselectedMachin
         type: 'quick_created', user_id: user.id, user_name: user.name,
         detail: `Template: ${template.label}${machine ? ` · ${machine}` : ''}`,
       }).catch(e => console.warn('Side effect failed:', e.message))
+      notifyAssignedAtCreation(db, { report: created, assignee, user })
       db.addNotification({
         type: template.severity === 'critica' ? 'new_report_critical' : 'new_report',
         title: `${formatTicketId(created)} · ${template.title}`,
@@ -419,14 +416,10 @@ export default function QuickReport({ user, onBack, onCreated, preselectedMachin
           {/* Assegnazione rapida */}
           <div>
             <label style={{ display: 'block', fontSize: 13, color: 'var(--color-text-muted)', marginBottom: 8, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-              Assegna a (opzionale)
+              Assegna a
             </label>
             <div style={{ display: 'flex', gap: 6 }}>
-              {[
-                { id: 'none', label: 'Nessuno' },
-                { id: 'internal', label: 'Tecnico' },
-                { id: 'external', label: 'Fornitore' },
-              ].map(opt => {
+              {assignOptions(user).map(opt => {
                 const active = assignMode === opt.id
                 return (
                   <button key={opt.id} onClick={() => { haptic.light(); setAssignMode(opt.id); setAssignTo(''); setAssignName('') }}
@@ -443,14 +436,19 @@ export default function QuickReport({ user, onBack, onCreated, preselectedMachin
                 )
               })}
             </div>
+            {assignMode === 'self' && (
+              <p style={{ fontSize: 12, color: 'var(--color-text-muted)', marginTop: 8 }}>
+                Ne sei responsabile tu finché non la passi a un collega o a un fornitore.
+              </p>
+            )}
             {assignMode === 'internal' && (
               <div style={{ marginTop: 10 }}>
                 <Select
                   value={assignTo}
                   onChange={e => setAssignTo(e.target.value)}
                   options={[
-                    { value: '', label: 'Seleziona tecnico...' },
-                    ...users.map(u => ({ value: u.id, label: `${u.name} (${u.role})` }))
+                    { value: '', label: 'Seleziona collega...' },
+                    ...users.filter(u => u.id !== user?.id).map(u => ({ value: u.id, label: `${u.name} (${u.role})` }))
                   ]}
                 />
               </div>

@@ -10,6 +10,7 @@ import SimilarCasesLivePanel from './SimilarCasesLivePanel'
 import { useToast } from '../../hooks/useToast'
 import { useHaptic } from '../../hooks/useHaptic'
 import { useAutosave } from '../../hooks/useAutosave'
+import { assignOptions, defaultAssignMode, effectiveAssignMode, resolveCreationAssignment, notifyAssignedAtCreation } from '../../lib/assignment'
 import { ArrowLeft, Send, QrCode, Camera, FileText, AlertTriangle, Wrench, UserCheck } from 'lucide-react'
 
 const DEFAULT_FORM = { title: '', machine: '', severity: 'media', type: 'correttiva', description: '', assignMode: 'none', assignTo: '', assignName: '' }
@@ -23,7 +24,7 @@ const TYPE_ICONS = {
 }
 
 export default function NewReport({ user, onBack, onCreated, preselectedMachine, preselectedComponentId = null }) {
-  const [form, setForm] = useState({ ...DEFAULT_FORM, machine: preselectedMachine || '' })
+  const [form, setForm] = useState({ ...DEFAULT_FORM, assignMode: defaultAssignMode(user), machine: preselectedMachine || '' })
   const [media, setMedia] = useState([])
   const [machines, setMachines] = useState([])
   const [users, setUsers] = useState([])
@@ -70,6 +71,8 @@ export default function NewReport({ user, onBack, onCreated, preselectedMachine,
   }
 
   const set = (key, val) => setForm(f => ({ ...f, [key]: val }))
+  // Una bozza vecchia può avere 'none': per tecnico/admin vale «A me»
+  const assignMode = effectiveAssignMode(form.assignMode, user)
   const isValid = form.title.trim() && form.description.trim()
 
   // Progress calculation
@@ -91,14 +94,10 @@ export default function NewReport({ user, onBack, onCreated, preselectedMachine,
 
     setLoading(true)
     try {
-      // Determina assegnazione
-      const assignee = form.assignMode === 'internal' && form.assignTo
-        ? users.find(u => u.id === form.assignTo) : null
-      const assignedTo = assignee ? assignee.id : null
-      const assignedName = form.assignMode === 'external' && form.assignName.trim()
-        ? form.assignName.trim()
-        : assignee ? assignee.name : null
-      const reportStatus = assignedTo || assignedName ? 'assegnata' : 'aperta'
+      // Assegnazione: chi crea ne diventa responsabile, salvo che la passi
+      // già qui a un collega o a un fornitore (lib/assignment.js)
+      const { assigned_to: assignedTo, assigned_to_name: assignedName, status: reportStatus, assignee } =
+        resolveCreationAssignment({ mode: form.assignMode, assignTo: form.assignTo, assignName: form.assignName, users, user })
 
       const selComp = components.find(c => c.id === selectedComponent)
       const created = await db.createReport({
@@ -113,6 +112,7 @@ export default function NewReport({ user, onBack, onCreated, preselectedMachine,
         type: 'created', user_id: user.id, user_name: user.name,
         detail: form.machine ? `Macchinario: ${form.machine}` : null,
       }).catch(e => console.warn('Side effect failed:', e.message))
+      notifyAssignedAtCreation(db, { report: created, assignee, user })
       db.addNotification({
         // Critica boost: type dedicato così l'edge function send-push può
         // distinguere e applicare ROLE_DEFAULTS specifico (admin = sempre on
@@ -163,7 +163,7 @@ export default function NewReport({ user, onBack, onCreated, preselectedMachine,
       <div className="px-[4vw] py-[5vw] space-y-[5vw] pb-10 animate-fade-in">
         {/* Draft banner */}
         {hasDraft && (
-          <DraftBanner lastSaved={lastSaved} onDiscard={() => discardDraft(DEFAULT_FORM)} />
+          <DraftBanner lastSaved={lastSaved} onDiscard={() => discardDraft({ ...DEFAULT_FORM, assignMode: defaultAssignMode(user) })} />
         )}
 
         {/* Title */}
@@ -335,16 +335,12 @@ export default function NewReport({ user, onBack, onCreated, preselectedMachine,
         {/* Assegnazione */}
         <div>
           <label style={{ display: 'block', fontSize: 13, color: 'var(--color-text-muted)', marginBottom: 10, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-            Assegna a (opzionale)
+            Assegna a
           </label>
-          {/* Toggle: nessuno / interno / esterno */}
-          <div style={{ display: 'flex', gap: 8, marginBottom: form.assignMode !== 'none' ? 12 : 0 }}>
-            {[
-              { id: 'none', label: 'Nessuno' },
-              { id: 'internal', label: 'Tecnico' },
-              { id: 'external', label: 'Fornitore' },
-            ].map(opt => {
-              const active = form.assignMode === opt.id
+          {/* Toggle: a me (chi crea ne è responsabile) / collega / fornitore */}
+          <div style={{ display: 'flex', gap: 8, marginBottom: (assignMode === 'internal' || assignMode === 'external') ? 12 : 0 }}>
+            {assignOptions(user).map(opt => {
+              const active = assignMode === opt.id
               return (
                 <button key={opt.id} onClick={() => { haptic.light(); set('assignMode', opt.id); set('assignTo', ''); set('assignName', '') }}
                   className="press-scale"
@@ -362,19 +358,26 @@ export default function NewReport({ user, onBack, onCreated, preselectedMachine,
           </div>
 
           {/* Selezione tecnico interno */}
-          {form.assignMode === 'internal' && (
+          {assignMode === 'self' && (
+            <p style={{ fontSize: 12, color: 'var(--color-text-muted)', marginTop: 8 }}>
+              Ne sei responsabile tu finché non la passi a un collega o a un fornitore.
+            </p>
+          )}
+
+          {/* Selezione collega interno */}
+          {assignMode === 'internal' && (
             <Select
               value={form.assignTo}
               onChange={e => set('assignTo', e.target.value)}
               options={[
-                { value: '', label: 'Seleziona tecnico...' },
-                ...users.map(u => ({ value: u.id, label: `${u.name} (${u.role})` }))
+                { value: '', label: 'Seleziona collega...' },
+                ...users.filter(u => u.id !== user.id).map(u => ({ value: u.id, label: `${u.name} (${u.role})` }))
               ]}
             />
           )}
 
           {/* Input fornitore esterno */}
-          {form.assignMode === 'external' && (
+          {assignMode === 'external' && (
             <div>
               <Input
                 placeholder="Nome fornitore o azienda esterna"

@@ -7,6 +7,7 @@ import { useToast } from '../../hooks/useToast'
 import { useHaptic } from '../../hooks/useHaptic'
 import VoiceRecorder from './VoiceRecorder'
 import VoiceReviewShell from './VoiceReviewShell'
+import { ownsCreatedTickets } from '../../lib/assignment'
 
 const SEVERITY_TO_DB = { alta: 'alta', media: 'media', bassa: 'bassa' }
 const CATEGORY_TO_TYPE = {
@@ -194,7 +195,10 @@ function ReviewForm({ machines, fields, transcription, setTranscription, transcr
         title: form.summary.trim().slice(0, 200),
         description: (transcription || '').trim(),
         severity,
-        status: form.auto_assegnazione ? 'in_lavorazione' : 'aperta',
+        // Chi crea ne diventa responsabile (lib/assignment.js): il ticket
+        // nasce suo. «Ci lavoro subito» (o "lo prendo io" detto a voce) lo
+        // porta direttamente in lavorazione.
+        status: form.auto_assegnazione ? 'in_lavorazione' : (ownsCreatedTickets(user) ? 'assegnata' : 'aperta'),
         type,
         machine: machineRow?.name || fields?.machine_name || null,
         machine_id: form.machine_id || null,
@@ -214,7 +218,7 @@ function ReviewForm({ machines, fields, transcription, setTranscription, transcr
           note_tecniche: form.note_tecniche || null,
           confidence: fields?.confidence ?? null,
         },
-        ...(form.auto_assegnazione ? {
+        ...(form.auto_assegnazione || ownsCreatedTickets(user) ? {
           assigned_to: user.id,
           assigned_to_name: user.name,
         } : {}),
@@ -444,9 +448,14 @@ function ReviewForm({ machines, fields, transcription, setTranscription, transcr
             style={{ width: 18, height: 18, accentColor: 'var(--color-primary)' }}
           />
           <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--color-text)' }}>
-            Mi auto-assegno il ticket (status: in lavorazione)
+            Ci lavoro subito (stato: in lavorazione)
           </span>
         </label>
+        {ownsCreatedTickets(user) && (
+          <p style={{ fontSize: 12, color: 'var(--color-text-muted)', marginTop: 8 }}>
+            Il ticket è assegnato a te: ne sei responsabile finché non passa a un collega.
+          </p>
+        )}
       </Field>
     </VoiceReviewShell>
   )
