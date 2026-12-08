@@ -623,9 +623,9 @@ export default function MobileDashboard({ user, onViewReport, onQuickReport }) {
 
       {/* ═══ MODAL — Completa manutenzione con report ═══ */}
       {completeTask && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center" onClick={() => setCompleteTask(null)}>
+        <div className="kb-fit fixed inset-0 z-50 flex items-end justify-center" onClick={() => setCompleteTask(null)}>
           <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" />
-          <div className="relative w-full max-w-lg border-t border-token rounded-t-3xl animate-slide-up"
+          <div className="kb-sheet relative w-full max-w-lg border-t border-token rounded-t-3xl animate-slide-up"
             style={{ maxHeight: '90vh', display: 'flex', flexDirection: 'column', minHeight: 0, background: 'var(--color-surface-1)' }}
             onClick={e => e.stopPropagation()}>
 

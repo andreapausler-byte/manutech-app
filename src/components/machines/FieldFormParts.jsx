@@ -129,11 +129,13 @@ export function SaveButton({ onClick, disabled, saving, icon: Icon, children, co
  */
 export function FormSheet({ title, subtitle, icon: Icon, tone = '#22d3ee', onClose, children, footer, labelId }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center" onClick={onClose}
+    // kb-fit / kb-sheet: con la tastiera aperta il pannello sta sopra i
+    // tasti, col pulsante Salva visibile (lib/keyboardViewport).
+    <div className="kb-fit fixed inset-0 z-50 flex items-end justify-center" onClick={onClose}
       role="dialog" aria-modal="true" aria-labelledby={labelId}>
       <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" aria-hidden="true" />
       <div
-        className="relative w-full max-w-lg bg-surface-1 border-t border-token rounded-t-3xl animate-slide-up flex flex-col"
+        className="kb-sheet relative w-full max-w-lg bg-surface-1 border-t border-token rounded-t-3xl animate-slide-up flex flex-col"
         style={{ maxHeight: '92dvh' }}
         onClick={e => e.stopPropagation()}
       >

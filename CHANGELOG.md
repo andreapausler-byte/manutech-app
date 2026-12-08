@@ -6,6 +6,53 @@ Il formato segue [Keep a Changelog](https://keepachangelog.com/it/1.1.0/) e il v
 
 ---
 
+## [Unreleased] — v5.41 — Targhetta, documenti e foto si condividono; i fogli restano sopra la tastiera
+
+Nessuna migration.
+
+### Added
+- **Targhetta copiabile e condivisibile.**
+  - Un tocco su una voce (matricola, modello, «400 V 3N-PE 50 Hz»…) copia solo quella: «Copiato: FO 118501».
+  - **Copia tutto** mette negli appunti la targhetta intera, una voce per riga, pronta da incollare in una mail o in WhatsApp.
+  - **Condividi** (sui telefoni che lo permettono) apre il foglio di condivisione con il testo e la foto della targhetta come allegato.
+- **Documenti condivisibili.** Ogni riga, nelle cartelle della macchina e nei file di un pezzo, ha il tasto Condividi: nome, macchina, pezzo e link. Dove non c'è il foglio di condivisione, il link finisce negli appunti.
+- **Foto condivisibili dal visore**: la foto aperta parte come immagine allegata, non come link. Vale anche per la targhetta ingrandita.
+
+### Fixed
+- **Con la tastiera aperta i fogli non si bloccano più.** Su Android la tastiera copriva il fondo di «Registra intervento»: i campi sotto «Quanto ci hai messo» e il tasto Registra restavano irraggiungibili. Ora il foglio si accorcia sopra la tastiera:
+  - il tasto di salvataggio resta visibile;
+  - tutto il resto si raggiunge scorrendo;
+  - il campo toccato torna in vista da solo.
+- Vale per tutti i fogli con campi da scrivere:
+  - Registra intervento, Nuovo piano, Aggiungi/Modifica pezzo;
+  - Conferma manutenzione (Fatto — Registra);
+  - Modifica scheda, dove «Salva scheda» sale sopra la tastiera;
+  - chiusura delle segnalazioni, completamento dalla home;
+  - nuova conversazione, richiesta ricambi;
+  - le finestre generiche (`Modal`).
+
+### Changed
+- **Icone nuove per le due azioni che completano la macchina**, riconoscibili prima di leggere:
+  - **Carica**: foglio con la freccia in su;
+  - **Registra**: cartellina con la chiave inglese.
+- Sono sagome piene, più grandi (32 px nella barra in fondo), disegnate con Higgsfield in SVG. Le stesse icone sono nei tasti «Carica file» e «Registra intervento» di un pezzo e nel foglio «Registra intervento».
+
+### Note tecniche
+- `lib/keyboardViewport.js`, installato in `main.jsx`, ascolta la VisualViewport e tiene su `<html>` `--vv-top`, `--vv-height` e la classe `kb-open` (tastiera sopra 150 px, zoom escluso).
+  - Le classi `kb-fit` (contenitore fisso), `kb-sheet` (foglio) e `kb-footer` (barra Salva fissa) in `styles/index.css` adattano i pannelli.
+  - Il campo a fuoco dentro un `kb-fit` viene riportato in vista (`scrollIntoView` nearest).
+- `lib/share.js`:
+  - `buildNameplateText`, `buildDocumentText`;
+  - `shareOrCopy` (condivide o copia);
+  - `fetchShareFile`: il file si prepara prima del tocco, perché `navigator.share` vuole il gesto ancora «fresco»;
+  - `copyText` con ripiego su `execCommand`.
+- `nameplate.js` esporta `splitPlateText`.
+- Nuovo `ShareDocButton` in `MachineTabParts`.
+- Nuovo `components/machines/ActionIcons.jsx` (`DocUploadIcon`, `WorkLogIcon`), con la stessa firma delle icone Lucide.
+- Il foglio «Risolvi e Registra» ha le spaziature inline: il reset globale annullava `p-*`, `mb-*` e `space-y-*`.
+
+---
+
 ## [Unreleased] — v5.40 — Aperta la macchina, la targhetta è la prima cosa che si vede
 
 Nessuna migration.

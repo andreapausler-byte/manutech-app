@@ -4,6 +4,10 @@ import { Toaster } from 'react-hot-toast'
 import App from './App'
 import './styles/index.css'
 import './styles/operator.css'
+import { installKeyboardViewport } from './lib/keyboardViewport'
+
+// Pannelli e moduli restano sopra la tastiera (Android la sovrappone).
+installKeyboardViewport()
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>

@@ -17,11 +17,12 @@
  */
 
 import { useMemo, useState } from 'react'
-import { Wrench, CheckCircle } from 'lucide-react'
+import { CheckCircle } from 'lucide-react'
 import { db } from '../../lib/supabase'
 import { useAuth } from '../../contexts/AuthContext'
 import { useToast } from '../../hooks/useToast'
 import { useHaptic } from '../../hooks/useHaptic'
+import { WorkLogIcon } from './ActionIcons'
 import { FormSheet, Field, BigInput, BigTextarea, Chips, SaveButton } from './FieldFormParts'
 import LogAttachmentsPicker from './LogAttachmentsPicker'
 import { WHOLE_MACHINE, pieceOptions } from './pieceOptions'
@@ -93,7 +94,7 @@ export default function WorkLogSheet({ machine, components = [], componentId = n
       labelId="work-log-title"
       title="Registra intervento"
       subtitle={fixed ? `${fixed.name} · ${machine.name}` : machine.name}
-      icon={Wrench}
+      icon={WorkLogIcon}
       tone="#22c55e"
       onClose={onClose}
       footer={

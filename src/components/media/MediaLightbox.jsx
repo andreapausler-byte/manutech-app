@@ -9,11 +9,15 @@
  *  ✅ Chiusura con swipe verticale o bottone X
  *  ✅ Counter "2/5" in alto
  *  ✅ DOWNLOAD foto su PC (bottone in header)
+ *  ✅ CONDIVIDI col foglio del telefono (v5.41): la foto parte come
+ *     allegato se è già pronta, altrimenti parte il link
  *  ✅ Frecce keyboard (← → Esc)
  */
 
 import { useState, useRef, useEffect, useCallback } from 'react'
-import { X, ChevronLeft, ChevronRight, ZoomIn, Download } from 'lucide-react'
+import { X, ChevronLeft, ChevronRight, ZoomIn, Download, Share2 } from 'lucide-react'
+import { canNativeShare, fetchShareFile, isShareableUrl, shareOrCopy } from '../../lib/share'
+import { useToast } from '../../hooks/useToast'
 
 // Download utility
 async function downloadImage(url, filename) {
@@ -39,6 +43,8 @@ export default function MediaLightbox({ images, initialIndex = 0, onClose }) {
   const [translate, setTranslate] = useState({ x: 0, y: 0 })
   const [isZoomed, setIsZoomed] = useState(false)
   const [downloading, setDownloading] = useState(false)
+  const [sharing, setSharing] = useState(false)
+  const toast = useToast()
 
   const containerRef = useRef(null)
   const touchStartRef = useRef({})
@@ -60,6 +66,40 @@ export default function MediaLightbox({ images, initialIndex = 0, onClose }) {
 
   const goPrev = () => goTo(currentIndex - 1)
   const goNext = () => goTo(currentIndex + 1)
+
+  // La foto da allegare si prepara appena è a schermo: al tocco su
+  // Condividi il telefono vuole il gesto ancora «fresco», e un download in
+  // mezzo lo fa scadere. È la stessa foto appena mostrata, quindi di
+  // solito arriva dalla cache del browser.
+  const shareFileRef = useRef({ url: null, file: null })
+  const currentUrl = current?.url
+  const currentName = current?.name
+  useEffect(() => {
+    if (!currentUrl || !canNativeShare()) return
+    let alive = true
+    shareFileRef.current = { url: currentUrl, file: null }
+    fetchShareFile(currentUrl, currentName || 'foto').then(file => {
+      if (alive && shareFileRef.current.url === currentUrl) shareFileRef.current = { url: currentUrl, file }
+    })
+    return () => { alive = false }
+  }, [currentUrl, currentName])
+
+  const handleShare = async () => {
+    if (sharing || !current) return
+    setSharing(true)
+    const ready = shareFileRef.current.url === current.url ? shareFileRef.current.file : null
+    const link = isShareableUrl(current.url) ? current.url : null
+    const text = [current.name, ready ? null : link].filter(Boolean).join('\n')
+    if (!ready && !link) {
+      toast.error('Questa foto non si può condividere da qui')
+      setSharing(false)
+      return
+    }
+    const outcome = await shareOrCopy({ title: current.name || 'Foto', text, files: ready ? [ready] : null })
+    if (outcome === 'copied') toast.success('Link della foto copiato')
+    if (outcome === 'failed') toast.error('Impossibile condividere')
+    setSharing(false)
+  }
 
   // Handle download
   const handleDownload = async () => {
@@ -210,6 +250,20 @@ export default function MediaLightbox({ images, initialIndex = 0, onClose }) {
             <span className="text-xs text-faint hidden sm:flex items-center gap-1">
               <ZoomIn size={14} /> Scroll / doppio click per zoom
             </span>
+          )}
+
+          {/* ★ SHARE BUTTON — solo dove il telefono ha il foglio di condivisione */}
+          {canNativeShare() && (
+            <button
+              onClick={handleShare}
+              disabled={sharing}
+              aria-label="Condividi foto"
+              className="h-11 px-4 rounded-full bg-white/10 border border-white/15 flex items-center gap-2 text-white transition-all active:scale-95"
+              style={{ opacity: sharing ? 0.6 : 1 }}
+            >
+              <Share2 size={18} />
+              <span className="text-sm font-medium">Condividi</span>
+            </button>
           )}
 
           {/* ★ DOWNLOAD BUTTON */}
