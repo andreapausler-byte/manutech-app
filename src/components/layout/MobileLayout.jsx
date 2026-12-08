@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { useAuth } from '../../contexts/AuthContext'
 import { useTheme } from '../../contexts/ThemeContext'
 import { db, isSupabaseConfigured } from '../../lib/supabase'
-import { Home, ClipboardList, Plus, User, LogOut, Zap, X, Cog, MessageCircle, Wallet, Wrench, PenSquare, Save, Camera, Paperclip, FileText, Sparkles, Mic, Calendar } from 'lucide-react'
+import { Home, ClipboardList, Plus, User, LogOut, Zap, X, Cog, MessageCircle, Wallet, Wrench, PenSquare, Save, Camera, Paperclip, FileText, Sparkles, Mic, Calendar, ListTodo } from 'lucide-react'
 import { useHaptic } from '../../hooks/useHaptic'
 import { useToast } from '../../hooks/useToast'
 import { useOnlineStatus } from '../../hooks/useOnlineStatus'
@@ -25,6 +25,7 @@ import MobileMachinesList from '../machines/MobileMachinesList'
 import MobileMachineDetail from '../machines/MobileMachineDetail'
 import ProfilePage from '../../pages/mobile/ProfilePage'
 import MobileDashboard from '../../pages/mobile/MobileDashboard'
+import TechnicianToday from '../../pages/mobile/TechnicianToday'
 import WalletPage from '../../pages/mobile/WalletPage'
 import AssistantPage from '../../pages/mobile/AssistantPage'
 import CalendarioMobile from '../../pages/mobile/calendar/CalendarioMobile'
@@ -35,6 +36,7 @@ import ConversationView from '../messaging/ConversationView'
 const REFINED_PRIMARY = 'linear-gradient(135deg, #4f46e5, #7c3aed)'
 const REFINED_PRIMARY_SHADOW = '0 12px 30px rgba(124,58,237,0.45)'
 const FAB_CONFIG = {
+  today: { icon: Plus, label: 'Nuova segnalazione', action: 'report_menu', bg: REFINED_PRIMARY, shadow: REFINED_PRIMARY_SHADOW },
   home: { icon: Plus, label: 'Nuova segnalazione', action: 'report_menu', bg: REFINED_PRIMARY, shadow: REFINED_PRIMARY_SHADOW },
   reports: { icon: Plus, label: 'Nuova segnalazione', action: 'report_menu', bg: REFINED_PRIMARY, shadow: REFINED_PRIMARY_SHADOW },
   machines: { icon: Plus, label: 'Nuovo macchinario', action: 'new_machine', bg: 'linear-gradient(135deg, #22c55e, #16a34a)', shadow: '0 4px 20px rgba(34,197,94,0.35)' },
@@ -182,12 +184,14 @@ const TABS_BY_ROLE = {
     { id: 'messages', icon: MessageCircle, label: 'Messaggi' },
     { id: 'profile', icon: User, label: 'Profilo' },
   ],
+  // Tecnico: «Oggi» per primo (segnalazioni nuove, scadenze, interventi in
+  // una lista sola). Il Profilo si apre toccando il nome in alto.
   tecnico: [
-    { id: 'reports', icon: ClipboardList, label: 'Assegnati' },
+    { id: 'today', icon: ListTodo, label: 'Oggi' },
+    { id: 'reports', icon: ClipboardList, label: 'Ticket' },
     { id: 'calendar', icon: Calendar, label: 'Calendario' },
     { id: 'machines', icon: Cog, label: 'Macchine' },
     { id: 'messages', icon: MessageCircle, label: 'Messaggi' },
-    { id: 'profile', icon: User, label: 'Profilo' },
   ],
   operatore: [
     { id: 'home', icon: Home, label: 'Home' },
@@ -421,7 +425,9 @@ function NewMachineScreen({ onBack, onCreated }) {
 export default function MobileLayout({ initialReportId }) {
   const { user, logout } = useAuth()
   const { toggleMode, isDark } = useTheme()
-  const [tab, setTab] = useState(user?.role === 'tecnico' ? 'reports' : 'home')
+  const [tab, setTab] = useState(user?.role === 'tecnico' ? 'today' : 'home')
+  // Contatori del tab «Oggi» (agendaCounts): il badge rosso sono i ritardi
+  const [todayCounts, setTodayCounts] = useState(null)
   const [screen, setScreen] = useState(null)
   // Elenco o mappa nel tab Macchine: sta qui, così tornando dalla scheda di
   // una macchina si ritrova la vista da cui si era partiti.
@@ -682,21 +688,30 @@ export default function MobileLayout({ initialReportId }) {
         transition: 'background 0.4s ease',
       }}>
         <div className="flex items-center" style={{ gap: 12 }}>
-          <img
-            src="/logo.png"
-            alt="ManuTech"
-            style={{
-              width: 40, height: 40, borderRadius: 12,
-              objectFit: 'cover', flexShrink: 0, display: 'block',
-            }}
-          />
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <span style={{ fontWeight: 600, fontSize: 15, color: 'var(--color-text)', display: 'block', lineHeight: 1.2, letterSpacing: -0.2 }}>ManuTech</span>
-            <span style={{
-              fontSize: 12, color: 'var(--color-text-muted)',
-              display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-            }}>{user.name}</span>
-          </div>
+          {/* Logo e nome aprono il Profilo: per il tecnico non ha più un tab */}
+          <button
+            onClick={() => switchTab('profile')}
+            aria-label={`Apri il profilo di ${user.name}`}
+            aria-current={tab === 'profile' ? 'page' : undefined}
+            className="flex items-center press-scale"
+            style={{ gap: 12, flex: 1, minWidth: 0, background: 'transparent', border: 'none', cursor: 'pointer', textAlign: 'left', padding: 0 }}
+          >
+            <img
+              src="/logo.png"
+              alt=""
+              style={{
+                width: 40, height: 40, borderRadius: 12,
+                objectFit: 'cover', flexShrink: 0, display: 'block',
+              }}
+            />
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <span style={{ fontWeight: 600, fontSize: 15, color: 'var(--color-text)', display: 'block', lineHeight: 1.2, letterSpacing: -0.2 }}>ManuTech</span>
+              <span style={{
+                fontSize: 12, color: 'var(--color-text-muted)',
+                display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+              }}>{user.name}</span>
+            </div>
+          </button>
           <div className="flex items-center" style={{ gap: 8 }}>
             {/* Theme toggle ☀/☾ */}
             <button
@@ -745,6 +760,16 @@ export default function MobileLayout({ initialReportId }) {
       {/* Content */}
       <main className="flex-1 overflow-y-auto pb-[18vw] scroll-smooth relative z-[1]">
         <div className="animate-fade-in">
+          {tab === 'today' && (
+            <TechnicianToday
+              user={user}
+              unreadByReport={unreadByReport}
+              onOpenReport={openReport}
+              onOpenReportById={openReportById}
+              onOpenCalendar={() => switchTab('calendar')}
+              onCountsChange={setTodayCounts}
+            />
+          )}
           {tab === 'home' && <MobileDashboard user={user} onViewReport={openReport} onQuickReport={openQuickReport} />}
           {tab === 'reports' && (
             <ReportsList
@@ -797,12 +822,13 @@ export default function MobileLayout({ initialReportId }) {
         <div className="flex items-center justify-around max-w-md mx-auto">
           {(TABS_BY_ROLE[user?.role] || TABS_BY_ROLE.operatore).map(({ id, icon: Icon, label }) => {
             const active = tab === id
-            const showBadge = (id === 'reports' && totalUnread > 0) || (id === 'messages' && totalUnreadDM > 0)
-            const badgeCount = id === 'reports' ? totalUnread : id === 'messages' ? totalUnreadDM : 0
+            const lateCount = id === 'today' ? (todayCounts?.late || 0) : 0
+            const showBadge = (id === 'reports' && totalUnread > 0) || (id === 'messages' && totalUnreadDM > 0) || lateCount > 0
+            const badgeCount = id === 'reports' ? totalUnread : id === 'messages' ? totalUnreadDM : lateCount
             return (
               <button key={id} onClick={() => switchTab(id)}
                 aria-current={active ? 'page' : undefined}
-                aria-label={showBadge ? `${label} (${badgeCount} non letti)` : label}
+                aria-label={showBadge ? `${label} (${badgeCount} ${id === 'today' ? 'in ritardo' : 'non letti'})` : label}
                 className="flex flex-col items-center justify-center gap-0.5 flex-1 press-scale"
                 style={{ minHeight: 48, background: 'transparent', border: 'none', cursor: 'pointer' }}
               >

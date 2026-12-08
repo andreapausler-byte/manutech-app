@@ -85,7 +85,9 @@ export const reports = {
       id: `rep-${Date.now()}`,
       display_id,
       created_at: createdAt,
-      status: 'aperta',
+      // Come in produzione: lo stato scelto in creazione (es. 'assegnata'
+      // a chi crea) resta; senza, la segnalazione nasce aperta.
+      status: report.status || 'aperta',
       comments: [],
     }
     list.unshift(newReport)

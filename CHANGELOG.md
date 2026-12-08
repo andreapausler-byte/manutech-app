@@ -6,6 +6,32 @@ Il formato segue [Keep a Changelog](https://keepachangelog.com/it/1.1.0/) e il v
 
 ---
 
+## [Unreleased] — v5.37 — Il tecnico ha la giornata sotto controllo
+
+Nessuna migration. Disegno: prototipo «Tab Oggi del tecnico» (claude.ai, 8/12).
+
+### Added
+- **Oggi**, il primo tab del tecnico sul telefono, che si apre lì: in una sola lista tutto quello che lo riguarda, in ordine di urgenza.
+  - **In corso**: i ticket in lavorazione o in attesa ricambi, le manutenzioni prese in carico, gli interventi avviati.
+  - **Nuove segnalazioni**: aperte e assegnate ancora da iniziare, con le critiche in cima.
+  - **In ritardo**: manutenzioni scadute e interventi pianificati con la data passata e mai avviati, fino a 60 giorni indietro. Prima erano invisibili: il 8/12 erano 14.
+  - **Oggi** e **Prossimi 7 giorni**: interventi e scadenze di manutenzione. Le scadenze prima si vedevano solo aprendo una macchina alla volta.
+- **I miei / Tutto il reparto**: «I miei» comprende anche quello che non è di nessuno (ticket da assegnare, manutenzioni senza responsabile), così nessuno lo perde di vista. Tre riquadri in alto (Segnalazioni, Manutenzioni, Interventi) contano e filtrano.
+- Le azioni si fanno dalla card: **Prendo in carico** e **Inizia** sui ticket, **Avvia** e **Completa** sugli interventi (Completa chiede conferma), **Registra** sulle manutenzioni (nota, durata, allegati, come dalla scheda macchina).
+- Pallino rosso sul tab Oggi con il numero di cose in ritardo.
+
+### Changed
+- **Chi crea una segnalazione ne è responsabile**: se la crea un tecnico o un admin, gli viene assegnata (stato «assegnata») e la vede in «Oggi», finché non la passa a un collega o a un fornitore. Vale per la segnalazione completa, quella rapida, quella vocale e quella della console admin. «Assegna a» parte da **A me**; le altre scelte sono **Collega** e **Fornitore**. Il collega scelto riceve la notifica «assegnata». Gli operatori non cambiano: la loro segnalazione resta «aperta», da assegnare.
+- Nel vocale la casella «Ci lavoro subito» porta il ticket direttamente «in lavorazione». Senza la spunta, per tecnici e admin il ticket è comunque assegnato a sé.
+- Barra in basso del tecnico: **Oggi · Ticket · Calendario · Macchine · Messaggi**. Il **Profilo** si apre toccando il proprio nome in alto.
+
+### Note
+- La logica sta in `lib/technicianToday.js` (`buildAgenda`, `groupAgenda`, `agendaCounts`, pura e senza React) e la pagina in `pages/mobile/TechnicianToday.jsx`. I dati arrivano da cinque letture in parallelo, senza N+1: ticket, piani con macchina, ultimo log per piano, interventi da −60 a +8 giorni, partecipazioni. Se una lettura fallisce, le altre sezioni si vedono lo stesso, con un avviso.
+- La regola di assegnazione al creatore è una sola, in `lib/assignment.js` (`ownsCreatedTickets`, `resolveCreationAssignment`, `notifyAssignedAtCreation`), usata dai quattro punti di creazione.
+- Dal telefono non si ripianifica un intervento in ritardo: si fa dalla console admin. Un tecnico non può ancora passare a un collega un ticket che ha creato: oggi lo può prendere il collega («Prendi tu») o riassegnarlo l'admin.
+
+---
+
 ## [Unreleased] — v5.36 — Le aree della mappa si correggono dalla mappa
 
 Runbook: `docs/MIGRATION-070.md`. La migration **070** (una colonna, un vincolo, i 5 contorni iniziali) va eseguita a mano, prima del merge o subito dopo: senza, la mappa funziona come prima ma i contorni non si salvano.

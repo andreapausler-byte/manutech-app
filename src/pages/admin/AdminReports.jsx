@@ -15,6 +15,7 @@ import { Plus, Search, X, ChevronDown, ChevronRight, Star, GitMerge, Archive } f
 import ComponentPill from '../../components/machines/ComponentPill'
 import { useV6Navigate } from '../../contexts/V6NavigateContext'
 import { getClosure, closureOutcome, closedAtOf, isArchivedReport, closureSearchText, CLOSURE_OUTCOMES } from '../../lib/closure'
+import { resolveCreationAssignment, notifyAssignedAtCreation } from '../../lib/assignment'
 
 // Soglia "ferme da troppo": segnalazioni attive senza attività da 3+ settimane
 // finiscono nel banner recupero e portano il chip ⏳ in lista.
@@ -155,7 +156,9 @@ export default function AdminReports({ initialReportId }) {
   const [filterSeverity, setFilterSeverity] = useState('')
   const [showNew, setShowNew] = useState(false)
   const [selected, setSelected] = useState(null)
-  const [form, setForm] = useState({ title: '', machine: '', severity: 'media', type: 'correttiva', description: '', component_id: '' })
+  // assign_to '' = a chi crea: chi crea una segnalazione ne è responsabile
+  // finché non la passa a un collega (lib/assignment.js)
+  const [form, setForm] = useState({ title: '', machine: '', severity: 'media', type: 'correttiva', description: '', component_id: '', assign_to: '' })
   const [media, setMedia] = useState([])
   // Pezzi della macchina scelta nel form "Nuova Segnalazione". Il modal
   // admin è un canale di creazione a sé (NewReport è quello mobile): senza
@@ -515,6 +518,9 @@ export default function AdminReports({ initialReportId }) {
   const createReport = async () => {
     if (!form.title.trim() || !form.description.trim()) return
     const selComp = newComponents.find(c => c.id === form.component_id) || null
+    const { assigned_to, assigned_to_name, status, assignee } = resolveCreationAssignment({
+      mode: form.assign_to ? 'internal' : 'self', assignTo: form.assign_to, users, user,
+    })
     const created = await db.createReport({
       title: form.title.trim(), machine: form.machine || null,
       component_id: selComp?.id || null, component_name: selComp?.name || null,
@@ -522,9 +528,10 @@ export default function AdminReports({ initialReportId }) {
       media,
       created_by: user?.id,
       created_by_name: user?.name || 'Admin',
-      status: 'aperta',
+      assigned_to, assigned_to_name, status,
     })
     if (created?.id) {
+      notifyAssignedAtCreation(db, { report: created, assignee, user })
       db.addNotification({
         type: form.severity === 'critica' ? 'new_report_critical' : 'new_report',
         title: `${formatTicketId(created)} · ${form.title.trim()}`,
@@ -535,7 +542,7 @@ export default function AdminReports({ initialReportId }) {
       }).catch(e => console.warn('Side effect failed:', e.message))
     }
     setShowNew(false)
-    setForm({ title: '', machine: '', severity: 'media', type: 'correttiva', description: '', component_id: '' })
+    setForm({ title: '', machine: '', severity: 'media', type: 'correttiva', description: '', component_id: '', assign_to: '' })
     setNewComponents([])
     setMedia([])
     load()
@@ -1298,6 +1305,17 @@ export default function AdminReports({ initialReportId }) {
           </div>
           <Textarea label="Descrizione *" placeholder="Dettagli..."
             value={form.description} onChange={e => set('description', e.target.value)} />
+          <div>
+            <Select label="Assegna a" value={form.assign_to} onChange={e => set('assign_to', e.target.value)}
+              options={[
+                { value: '', label: `A me${user?.name ? ` (${user.name})` : ''}` },
+                ...users.filter(u => (u.role === 'tecnico' || u.role === 'admin') && u.id !== user?.id)
+                  .map(u => ({ value: u.id, label: `${u.name} (${u.role})` })),
+              ]} />
+            <p className="text-xs text-muted" style={{ marginTop: 6 }}>
+              Chi crea la segnalazione ne è responsabile finché non la passa a un collega.
+            </p>
+          </div>
           <MediaCapture media={media} onChange={setMedia} />
           <Button onClick={createReport} className="w-full" size="lg"
             disabled={!form.title.trim() || !form.description.trim()}>
