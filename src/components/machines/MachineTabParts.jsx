@@ -14,7 +14,8 @@
  */
 
 import { useState } from 'react'
-import { X, Images, Camera, Share2 } from 'lucide-react'
+import { X, Share2 } from 'lucide-react'
+import { Camera3D, Gallery3D, CategoryIcon3D } from '../icons/Icon3D'
 import { FIELD_DOC_CATEGORIES } from '../../lib/machineDocCategories'
 import { buildDocumentText, shareOrCopy } from '../../lib/share'
 import { useHaptic } from '../../hooks/useHaptic'
@@ -54,13 +55,14 @@ export function ActionGrid({ actions }) {
           disabled={a.disabled}
           className="flex flex-col items-center justify-center gap-1.5 press-scale transition-colors disabled:opacity-50"
           style={{
-            minHeight: 84, borderRadius: 16, padding: '8px 6px',
+            minHeight: 100, borderRadius: 16, padding: '10px 6px',
             background: `color-mix(in srgb, ${a.tone} 12%, transparent)`,
             border: `1px solid color-mix(in srgb, ${a.tone} 30%, transparent)`,
             color: a.tone,
           }}
         >
-          <a.icon size={26} strokeWidth={2} />
+          {/* Icone 3D: a 44 px il disegno si legge prima dell'etichetta */}
+          <a.icon size={44} />
           <span className="text-[15px] font-bold leading-tight text-center">{a.label}</span>
         </button>
       ))}
@@ -141,12 +143,8 @@ function PhotoRow({ icon: Icon, label, desc, onClick }) {
       className="w-full flex items-center gap-[3vw] border-t text-left active:bg-surface-2 transition-colors"
       style={{ ...padX, minHeight: 76, borderColor: 'var(--color-border-subtle)' }}
     >
-      <span
-        className="w-[52px] h-[52px] rounded-2xl flex items-center justify-center shrink-0"
-        style={{ background: 'rgba(167,139,250,0.14)' }}
-        aria-hidden="true"
-      >
-        <Icon size={26} style={{ color: '#a78bfa' }} />
+      <span className="w-[52px] h-[52px] flex items-center justify-center shrink-0" aria-hidden="true">
+        <Icon size={48} />
       </span>
       <span className="flex-1 min-w-0" style={{ paddingTop: '2.5vw', paddingBottom: '2.5vw' }}>
         <span className="block text-[18px] font-bold text-themed">{label}</span>
@@ -183,9 +181,9 @@ export function CategorySheet({ onPick, onCapture, onClose }) {
         </div>
 
         {onCapture && (
-          <PhotoRow icon={Camera} label="Scatta foto" desc="Apre la fotocamera" onClick={onCapture} />
+          <PhotoRow icon={Camera3D} label="Scatta foto" desc="Apre la fotocamera" onClick={onCapture} />
         )}
-        <PhotoRow icon={Images} label={PHOTO_OPTION.label} desc={PHOTO_OPTION.desc}
+        <PhotoRow icon={Gallery3D} label={PHOTO_OPTION.label} desc={PHOTO_OPTION.desc}
           onClick={() => onPick(PHOTO_OPTION.id)} />
 
         <p
@@ -200,8 +198,11 @@ export function CategorySheet({ onPick, onCapture, onClose }) {
             key={cat.id}
             onClick={() => onPick(cat.id)}
             className="w-full flex items-center gap-[3vw] border-t text-left active:bg-surface-2 transition-colors"
-            style={{ ...padX, minHeight: 68, borderColor: 'var(--color-border-subtle)' }}
+            style={{ ...padX, minHeight: 72, borderColor: 'var(--color-border-subtle)' }}
           >
+            <span className="w-[52px] h-[52px] flex items-center justify-center shrink-0" aria-hidden="true">
+              <CategoryIcon3D category={cat.id} size={44} />
+            </span>
             <span className="flex-1 min-w-0" style={{ paddingTop: '2.5vw', paddingBottom: '2.5vw' }}>
               <span className="block text-[18px] font-medium text-themed">{cat.label}</span>
               <span className="block font-mono text-[11px] text-faint truncate" style={{ marginTop: 4 }}>

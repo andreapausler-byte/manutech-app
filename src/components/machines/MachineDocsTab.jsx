@@ -23,6 +23,9 @@
  * v5.41 — il documento si apre toccando il nome; il tasto 56×56 a destra
  * lo condivide (link, col foglio del telefono).
  *
+ * v5.42 — a sinistra di ogni documento la figura 3D della sua cartella
+ * (schema elettrico, manuale, certificato…): si riconosce prima del nome.
+ *
  * Misure guanti: righe da 88px, tasto condividi 56×56 staccato dalla
  * riga, chip da 56px.
  */
@@ -32,6 +35,7 @@ import { FileText, Image as ImageIcon, Film, Zap } from 'lucide-react'
 import { timeAgo } from '../../lib/constants'
 import { categoryLabel } from '../../lib/machineDocCategories'
 import { TabHeading, TabEmptyFrame, ShareDocButton } from './MachineTabParts'
+import { CategoryIcon3D } from '../icons/Icon3D'
 import NameplateCard from './NameplateCard'
 import { padX, padRow } from './machineTabs'
 import { EmptyState } from '../ui'
@@ -126,12 +130,20 @@ export default function MachineDocsTab({ machine, attachments, canUpload = false
                 className="flex items-center gap-[3.5vw] border-t"
                 style={{ minHeight: 88, paddingLeft: '4vw', paddingRight: '2vw', borderColor: 'var(--color-border-subtle)' }}
               >
-                <span
-                  className="w-12 h-12 rounded-2xl flex items-center justify-center shrink-0"
-                  style={{ background: meta.color + '22' }}
-                >
-                  <Icon size={24} style={{ color: meta.color }} />
-                </span>
+                {/* v5.42: la figura 3D della cartella; senza cartella nota
+                    resta l'icona del tipo di file. */}
+                <CategoryIcon3D
+                  category={a.category}
+                  size={48}
+                  fallback={(
+                    <span
+                      className="w-12 h-12 rounded-2xl flex items-center justify-center shrink-0"
+                      style={{ background: meta.color + '22' }}
+                    >
+                      <Icon size={24} style={{ color: meta.color }} />
+                    </span>
+                  )}
+                />
                 <a
                   href={a.url}
                   target="_blank"

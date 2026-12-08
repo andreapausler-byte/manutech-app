@@ -6,6 +6,28 @@ Il formato segue [Keep a Changelog](https://keepachangelog.com/it/1.1.0/) e il v
 
 ---
 
+## [Unreleased] — v5.42 — Icone nuove: si capisce prima di leggere
+
+Nessuna migration.
+
+### Changed
+- **Barra di navigazione, tab della macchina e menu «+» con icone piene**, disegnate con Higgsfield in un unico stile. Sono sagome pulite, che prendono il colore del tema e restano nitide a qualunque dimensione:
+  - in basso: Oggi, Ticket, Calendario, Macchine, Messaggi (e Home, Profilo, Portafoglio per gli altri ruoli), più grandi di prima (22 px);
+  - tab della macchina: Documenti, Pezzi, Segnalazioni, Manutenzione;
+  - menu «+»: «Crea con voce» col microfono, «Crea manualmente» col foglio e la matita.
+- **Icone 3D sui tasti grandi e sulle cartelle**, dove il disegno si vede e si riconosce a colpo d'occhio:
+  - i quattro tasti di un pezzo: Scatta foto, Carica file, Registra intervento, Segnala guasto;
+  - il foglio «Cosa carichi?»: fotocamera, galleria e una figura per ogni cartella (scheda tecnica, schema elettrico, istruzioni d'uso, manutenzione, ditta esterna, contratto, certificato CE);
+  - l'elenco documenti della macchina: accanto al nome c'è la figura della sua cartella, così lo schema elettrico si distingue dal manuale prima di leggere. I file senza cartella tengono l'icona del tipo (PDF, foto, video).
+- Le icone 3D pesano circa 14 KB l'una (12 in tutto, WebP 256 px) e restano in cache: aprono subito anche senza rete.
+
+### Note tecniche
+- `src/components/icons/Pictograms.jsx` (generato): 16 icone piene in `currentColor`, con la firma delle icone Lucide (`size`, `className`, `style`); viewBox ritagliato sul disegno, così a pari `size` hanno la stessa grandezza ottica. Sostituisce `machines/ActionIcons.jsx`.
+- `src/components/icons/Icon3D.jsx`: `Icon3D` (per nome), i componenti `Camera3D`, `Upload3D`… e `CategoryIcon3D` (cartella → figura, con `fallback`). I file stanno in `src/assets/icons3d/` e passano da Vite (nome con hash sotto `/assets/`, cache-first nel service worker).
+- Griglia azioni di un pezzo: tasti da 100 px (erano 84) per l'icona da 44 px.
+
+---
+
 ## [Unreleased] — v5.41 — Targhetta, documenti e foto si condividono; i fogli restano sopra la tastiera
 
 Nessuna migration.

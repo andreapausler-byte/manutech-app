@@ -15,13 +15,13 @@
  * Con quattro si scrivono per intero.
  */
 
-import { AlertTriangle, Package, FileText, ShieldCheck } from 'lucide-react'
+import { DocsIcon, PartsIcon, FaultIcon, MaintenanceIcon } from '../icons/Pictograms'
 
 export const MACHINE_TABS = [
-  { id: 'documenti', label: 'Documenti', icon: FileText },
-  { id: 'componenti', label: 'Pezzi', icon: Package },
-  { id: 'segnalazioni', label: 'Segnalazioni', icon: AlertTriangle },
-  { id: 'manutenzioni', label: 'Manutenzione', icon: ShieldCheck },
+  { id: 'documenti', label: 'Documenti', icon: DocsIcon },
+  { id: 'componenti', label: 'Pezzi', icon: PartsIcon },
+  { id: 'segnalazioni', label: 'Segnalazioni', icon: FaultIcon },
+  { id: 'manutenzioni', label: 'Manutenzione', icon: MaintenanceIcon },
 ]
 
 export const DEFAULT_MACHINE_TAB = 'documenti'

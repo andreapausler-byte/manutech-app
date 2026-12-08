@@ -2,7 +2,8 @@ import { useState, useEffect, useRef } from 'react'
 import { useAuth } from '../../contexts/AuthContext'
 import { useTheme } from '../../contexts/ThemeContext'
 import { db, isSupabaseConfigured } from '../../lib/supabase'
-import { Home, ClipboardList, Plus, User, LogOut, Zap, X, Cog, MessageCircle, Wallet, Wrench, PenSquare, Sparkles, Mic, Calendar, ListTodo } from 'lucide-react'
+import { Plus, LogOut, Zap, X, PenSquare } from 'lucide-react'
+import { HomeIcon, TicketsIcon, MachinesIcon, MessagesIcon, ProfileIcon, TodayIcon, CalendarIcon, WalletIcon, VoiceIcon, ManualEntryIcon } from '../icons/Pictograms'
 import { useHaptic } from '../../hooks/useHaptic'
 import { useToast } from '../../hooks/useToast'
 import { useOnlineStatus } from '../../hooks/useOnlineStatus'
@@ -101,7 +102,7 @@ function ContextualFAB({ tab, userRole, onNewReport, onQuickReport, onNewConvers
                   fontSize: 17, fontWeight: 700,
                 }}
               >
-                <Mic size={24} strokeWidth={2.5} />
+                <VoiceIcon size={26} />
                 Crea con voce
               </button>
               <button
@@ -116,7 +117,7 @@ function ContextualFAB({ tab, userRole, onNewReport, onQuickReport, onNewConvers
                   fontSize: 17, fontWeight: 700,
                 }}
               >
-                <ClipboardList size={24} strokeWidth={2.5} />
+                <ManualEntryIcon size={26} />
                 Crea manualmente
               </button>
             </>
@@ -145,7 +146,7 @@ function ContextualFAB({ tab, userRole, onNewReport, onQuickReport, onNewConvers
                   fontSize: 17, fontWeight: 700,
                 }}
               >
-                <ClipboardList size={24} strokeWidth={2.5} />
+                <ManualEntryIcon size={26} />
                 Report Completo
               </button>
             </>
@@ -179,27 +180,27 @@ function ContextualFAB({ tab, userRole, onNewReport, onQuickReport, onNewConvers
 // Tab basati su ruolo — Design System (con Profilo per tutti)
 const TABS_BY_ROLE = {
   admin: [
-    { id: 'home', icon: Home, label: 'Dashboard' },
-    { id: 'reports', icon: ClipboardList, label: 'Ticket' },
-    { id: 'machines', icon: Cog, label: 'Macchine' },
-    { id: 'messages', icon: MessageCircle, label: 'Messaggi' },
-    { id: 'profile', icon: User, label: 'Profilo' },
+    { id: 'home', icon: HomeIcon, label: 'Dashboard' },
+    { id: 'reports', icon: TicketsIcon, label: 'Ticket' },
+    { id: 'machines', icon: MachinesIcon, label: 'Macchine' },
+    { id: 'messages', icon: MessagesIcon, label: 'Messaggi' },
+    { id: 'profile', icon: ProfileIcon, label: 'Profilo' },
   ],
   // Tecnico: «Oggi» per primo (segnalazioni nuove, scadenze, interventi in
   // una lista sola). Il Profilo si apre toccando il nome in alto.
   tecnico: [
-    { id: 'today', icon: ListTodo, label: 'Oggi' },
-    { id: 'reports', icon: ClipboardList, label: 'Ticket' },
-    { id: 'calendar', icon: Calendar, label: 'Calendario' },
-    { id: 'machines', icon: Cog, label: 'Macchine' },
-    { id: 'messages', icon: MessageCircle, label: 'Messaggi' },
+    { id: 'today', icon: TodayIcon, label: 'Oggi' },
+    { id: 'reports', icon: TicketsIcon, label: 'Ticket' },
+    { id: 'calendar', icon: CalendarIcon, label: 'Calendario' },
+    { id: 'machines', icon: MachinesIcon, label: 'Macchine' },
+    { id: 'messages', icon: MessagesIcon, label: 'Messaggi' },
   ],
   operatore: [
-    { id: 'home', icon: Home, label: 'Home' },
-    { id: 'reports', icon: ClipboardList, label: 'I Miei Ticket' },
-    { id: 'wallet', icon: Wallet, label: 'Wallet' },
-    { id: 'messages', icon: MessageCircle, label: 'Messaggi' },
-    { id: 'profile', icon: User, label: 'Profilo' },
+    { id: 'home', icon: HomeIcon, label: 'Home' },
+    { id: 'reports', icon: TicketsIcon, label: 'I Miei Ticket' },
+    { id: 'wallet', icon: WalletIcon, label: 'Wallet' },
+    { id: 'messages', icon: MessagesIcon, label: 'Messaggi' },
+    { id: 'profile', icon: ProfileIcon, label: 'Profilo' },
   ],
 }
 
@@ -638,7 +639,7 @@ export default function MobileLayout({ initialReportId, initialMachineId }) {
                 style={{ minHeight: 48, background: 'transparent', border: 'none', cursor: 'pointer' }}
               >
                 <div className="relative">
-                  <Icon size={18} strokeWidth={active ? 2.5 : 1.8}
+                  <Icon size={22}
                     style={{ color: active ? 'var(--color-primary)' : 'var(--color-text-muted)', transition: 'color 0.2s' }} />
                   {showBadge && (
                     <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-[16px] rounded-full text-[9px] font-bold text-white flex items-center justify-center px-1"

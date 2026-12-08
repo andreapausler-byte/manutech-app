@@ -31,7 +31,7 @@
 
 import { useMemo, useState } from 'react'
 import {
-  Package, ChevronRight, ArrowLeft, Camera,
+  Package, ChevronRight, ArrowLeft,
   AlertTriangle, FileText, Image as ImageIcon, Clock,
   Layers, Plus, Pencil, CalendarClock,
 } from 'lucide-react'
@@ -41,7 +41,7 @@ import { categoryLabel } from '../../lib/machineDocCategories'
 import { galleryFileName } from '../../lib/mediaFile'
 import { TabHeading, TabActionRow, TabEmptyFrame, CategorySheet, ActionGrid, ShareDocButton } from './MachineTabParts'
 import { padX, padRow } from './machineTabs'
-import { DocUploadIcon, WorkLogIcon } from './ActionIcons'
+import { Camera3D, Upload3D, WorkLog3D, Fault3D } from '../icons/Icon3D'
 import { EmptyState } from '../ui'
 import MediaLightbox from '../media/MediaLightbox'
 import { useHaptic } from '../../hooks/useHaptic'
@@ -174,13 +174,13 @@ function ComponentDetail({
 
       {/* Le azioni per cui si apre la scheda di un pezzo */}
       <ActionGrid actions={[
-        { icon: Camera, label: uploading ? 'Carico…' : 'Scatta foto', tone: '#a78bfa', disabled: uploading,
+        { icon: Camera3D, label: uploading ? 'Carico…' : 'Scatta foto', tone: '#a78bfa', disabled: uploading,
           onClick: () => onCapture(component) },
-        { icon: DocUploadIcon, label: 'Carica file', tone: CYAN,
+        { icon: Upload3D, label: 'Carica file', tone: CYAN,
           onClick: () => { haptic.light(); setPicking(true) } },
-        ...(canLogWork ? [{ icon: WorkLogIcon, label: 'Registra intervento', tone: '#3ddc84',
+        ...(canLogWork ? [{ icon: WorkLog3D, label: 'Registra intervento', tone: '#3ddc84',
           onClick: () => { haptic.light(); onRegisterWork(component) } }] : []),
-        { icon: AlertTriangle, label: 'Segnala guasto', tone: '#ffaa2c',
+        { icon: Fault3D, label: 'Segnala guasto', tone: '#ffaa2c',
           onClick: () => { haptic.medium(); onReport(component) } },
       ]} />
 
