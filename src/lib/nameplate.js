@@ -11,6 +11,16 @@
  */
 
 /**
+ * I dati di targa trascritti, a voci: «Codice K 2505737 · 18 kW · 400 V …»
+ * → ['Codice K 2505737', '18 kW', '400 V …']. Separano «·», «•», «;» e
+ * l'a capo; la virgola no («400 V, 50 Hz» è una voce sola).
+ */
+export const splitPlateText = (text) => (text || '')
+  .split(/\s*(?:·|•|;|\n)\s*/)
+  .map(s => s.trim())
+  .filter(Boolean)
+
+/**
  * Il nuovo `nameplate` dopo una modifica del testo o una foto nuova;
  * quello di prima se non è cambiato niente.
  */

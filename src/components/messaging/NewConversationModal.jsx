@@ -69,7 +69,7 @@ export default function NewConversationModal({ user, onSelect, onClose }) {
   const roleOrder = ['admin', 'tecnico', 'operatore']
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center">
+    <div className="kb-fit fixed inset-0 z-[60] flex items-end sm:items-center justify-center">
       {/* Overlay with glass */}
       <div
         className="absolute inset-0 overlay-enter"
@@ -84,7 +84,7 @@ export default function NewConversationModal({ user, onSelect, onClose }) {
       {/* Modal sheet */}
       <div
         onClick={e => e.stopPropagation()}
-        className="relative z-10 w-full max-w-md max-h-[85vh] flex flex-col rounded-t-3xl sm:rounded-3xl overflow-hidden sheet-enter"
+        className="kb-sheet relative z-10 w-full max-w-md max-h-[85vh] flex flex-col rounded-t-3xl sm:rounded-3xl overflow-hidden sheet-enter"
         style={{
           background: 'var(--color-surface)',
           border: '1px solid var(--color-border)',

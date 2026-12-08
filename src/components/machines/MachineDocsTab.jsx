@@ -20,15 +20,18 @@
  * una riga «Carica documento» qui sotto ne era il doppione a un dito di
  * distanza.
  *
- * Misure guanti: righe da 88px, tasto apri 56×56 staccato dalla riga,
- * chip da 56px.
+ * v5.41 — il documento si apre toccando il nome; il tasto 56×56 a destra
+ * lo condivide (link, col foglio del telefono).
+ *
+ * Misure guanti: righe da 88px, tasto condividi 56×56 staccato dalla
+ * riga, chip da 56px.
  */
 
 import { useMemo, useState } from 'react'
-import { FileText, Image as ImageIcon, Film, ExternalLink, Zap } from 'lucide-react'
+import { FileText, Image as ImageIcon, Film, Zap } from 'lucide-react'
 import { timeAgo } from '../../lib/constants'
 import { categoryLabel } from '../../lib/machineDocCategories'
-import { TabHeading, TabEmptyFrame } from './MachineTabParts'
+import { TabHeading, TabEmptyFrame, ShareDocButton } from './MachineTabParts'
 import NameplateCard from './NameplateCard'
 import { padX, padRow } from './machineTabs'
 import { EmptyState } from '../ui'
@@ -151,16 +154,7 @@ export default function MachineDocsTab({ machine, attachments, canUpload = false
                     {a.uploaded_at ? ` · ${timeAgo(a.uploaded_at)}` : ''}
                   </p>
                 </a>
-                <a
-                  href={a.url}
-                  target="_blank"
-                  rel="noopener"
-                  aria-label={`Apri ${a.name}`}
-                  className="w-[56px] h-[56px] rounded-2xl flex items-center justify-center shrink-0 active:bg-surface-3 transition-colors"
-                  style={{ border: '1px solid var(--color-border)' }}
-                >
-                  <ExternalLink size={22} style={{ color: 'var(--color-primary)' }} />
-                </a>
+                <ShareDocButton machine={machine} doc={a} />
               </div>
             )
           })}

@@ -31,16 +31,17 @@
 
 import { useMemo, useState } from 'react'
 import {
-  Package, ChevronRight, ArrowLeft, Camera, FilePlus, Wrench,
-  AlertTriangle, FileText, ExternalLink, Image as ImageIcon, Clock,
+  Package, ChevronRight, ArrowLeft, Camera,
+  AlertTriangle, FileText, Image as ImageIcon, Clock,
   Layers, Plus, Pencil, CalendarClock,
 } from 'lucide-react'
 import { timeAgo, formatDate, isReportOpen, isTerminalStatus } from '../../lib/constants'
 import { getClosure } from '../../lib/closure'
 import { categoryLabel } from '../../lib/machineDocCategories'
 import { galleryFileName } from '../../lib/mediaFile'
-import { TabHeading, TabActionRow, TabEmptyFrame, CategorySheet, ActionGrid } from './MachineTabParts'
+import { TabHeading, TabActionRow, TabEmptyFrame, CategorySheet, ActionGrid, ShareDocButton } from './MachineTabParts'
 import { padX, padRow } from './machineTabs'
+import { DocUploadIcon, WorkLogIcon } from './ActionIcons'
 import { EmptyState } from '../ui'
 import MediaLightbox from '../media/MediaLightbox'
 import { useHaptic } from '../../hooks/useHaptic'
@@ -175,9 +176,9 @@ function ComponentDetail({
       <ActionGrid actions={[
         { icon: Camera, label: uploading ? 'Carico…' : 'Scatta foto', tone: '#a78bfa', disabled: uploading,
           onClick: () => onCapture(component) },
-        { icon: FilePlus, label: 'Carica file', tone: CYAN,
+        { icon: DocUploadIcon, label: 'Carica file', tone: CYAN,
           onClick: () => { haptic.light(); setPicking(true) } },
-        ...(canLogWork ? [{ icon: Wrench, label: 'Registra intervento', tone: '#3ddc84',
+        ...(canLogWork ? [{ icon: WorkLogIcon, label: 'Registra intervento', tone: '#3ddc84',
           onClick: () => { haptic.light(); onRegisterWork(component) } }] : []),
         { icon: AlertTriangle, label: 'Segnala guasto', tone: '#ffaa2c',
           onClick: () => { haptic.medium(); onReport(component) } },
@@ -223,11 +224,7 @@ function ComponentDetail({
                   {categoryLabel(f.category)}{f.uploaded_at ? ` · ${timeAgo(f.uploaded_at)}` : ''}
                 </span>
               </a>
-              <a href={f.url} target="_blank" rel="noopener" aria-label={`Apri ${f.name}`}
-                className="w-[56px] h-[56px] rounded-2xl flex items-center justify-center shrink-0 active:bg-surface-3"
-                style={{ border: '1px solid var(--color-border)' }}>
-                <ExternalLink size={22} style={{ color: 'var(--color-primary)' }} />
-              </a>
+              <ShareDocButton machine={machine} doc={{ ...f, component_name: f.component_name || component.name }} />
             </div>
           ))}
         </>

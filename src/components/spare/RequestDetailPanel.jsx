@@ -190,7 +190,8 @@ export default function RequestDetailPanel({ orderId, user, onClose }) {
   const quotes = Array.isArray(order.quotes) ? order.quotes : []
 
   return (
-    <div style={{
+    // kb-fit: con la tastiera aperta il pannello si accorcia alla parte visibile.
+    <div className="kb-fit" style={{
       position: 'fixed', inset: 0, zIndex: 60,
       background: 'var(--color-bg)',
       display: 'flex', flexDirection: 'column',

@@ -269,7 +269,8 @@ export default function MachineFormScreen({ machine = null, onBack, onSaved, onO
         </div>
       </div>
 
-      <div className="fixed bottom-0 left-0 right-0 z-10 border-t border-token"
+      {/* kb-footer: con la tastiera aperta il Salva sale sopra i tasti. */}
+      <div className="kb-footer fixed bottom-0 left-0 right-0 z-10 border-t border-token"
         style={{ background: 'var(--color-surface-1)', padding: '3vw 5vw', paddingBottom: 'max(4vw, env(safe-area-inset-bottom))' }}>
         <SaveButton onClick={handleSave} disabled={!canSave} saving={saving} icon={Save}>
           {editing ? 'Salva scheda' : 'Aggiungi macchinario'}

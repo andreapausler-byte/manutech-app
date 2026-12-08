@@ -47,6 +47,7 @@ import LogAttachmentsPicker from './LogAttachmentsPicker'
 import MaintenanceLogModal from './MaintenanceLogModal'
 import MachineFormScreen from './MachineFormScreen'
 import ComponentFormSheet from './ComponentFormSheet'
+import { DocUploadIcon, WorkLogIcon } from './ActionIcons'
 import PlanFormSheet from './PlanFormSheet'
 import WorkLogSheet from './WorkLogSheet'
 import { useAuth } from '../../contexts/AuthContext'
@@ -55,7 +56,7 @@ import { useHaptic } from '../../hooks/useHaptic'
 import { useMachineMedia } from '../../hooks/useMachineMedia'
 import { useMachineUpload } from '../../hooks/useMachineUpload'
 import {
-  ArrowLeft, Wrench, CheckCircle, Upload, Trash2, Pencil,
+  ArrowLeft, Wrench, CheckCircle, Trash2, Pencil,
 } from 'lucide-react'
 
 export default function MobileMachineDetail({ machine: initialMachine, onBack, onViewReport, onNewReport, onDelete, onMachineChanged }) {
@@ -544,7 +545,7 @@ export default function MobileMachineDetail({ machine: initialMachine, onBack, o
             >
               {upload.busy
                 ? <><span className="w-6 h-6 border-2 border-white/30 border-t-white rounded-full animate-spin" /> Carico…</>
-                : <><Upload size={26} strokeWidth={2.5} /> Carica</>}
+                : <><DocUploadIcon size={32} /> Carica</>}
             </button>
             {canLogWork && (
               <button
@@ -552,7 +553,7 @@ export default function MobileMachineDetail({ machine: initialMachine, onBack, o
                 className="flex-1 h-[68px] rounded-xl text-xl font-bold text-white flex items-center justify-center gap-3 press-scale active:scale-[0.97] transition-all"
                 style={{ background: 'linear-gradient(135deg, #22c55e 0%, #16a34a 100%)', boxShadow: '0 6px 24px rgba(34,197,94,0.3)' }}
               >
-                <Wrench size={26} strokeWidth={2.5} /> Registra
+                <WorkLogIcon size={32} /> Registra
               </button>
             )}
           </div>
@@ -601,7 +602,9 @@ export default function MobileMachineDetail({ machine: initialMachine, onBack, o
 
       {/* ═══ SCHERMATA — Modifica scheda ═══ */}
       {editingMachine && (
-        <div className="fixed inset-0 z-[60] overflow-y-auto bg-base animate-fade-in">
+        // kb-fit: con la tastiera aperta la schermata si accorcia alla parte
+        // visibile, così anche gli ultimi campi si raggiungono scorrendo.
+        <div className="kb-fit fixed inset-0 z-[60] overflow-y-auto bg-base animate-fade-in">
           <MachineFormScreen
             machine={machine}
             onBack={() => setEditingMachine(false)}
@@ -628,12 +631,12 @@ export default function MobileMachineDetail({ machine: initialMachine, onBack, o
 
       {/* ═══ MODAL — Conferma Manutenzione ═══ */}
       {confirmPlan && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center" onClick={() => setConfirmPlan(null)} role="dialog" aria-modal="true" aria-labelledby="confirm-plan-title">
+        <div className="kb-fit fixed inset-0 z-50 flex items-end justify-center" onClick={() => setConfirmPlan(null)} role="dialog" aria-modal="true" aria-labelledby="confirm-plan-title">
           <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" aria-hidden="true" />
           {/* Spaziature inline come nel foglio "Intervento sul pezzo": il
               reset globale annulla p-*, mb-* e space-y-*. */}
-          <div className="relative w-full max-w-lg bg-surface-1 border-t border-token rounded-t-3xl animate-slide-up safe-area-bottom"
-            style={{ maxHeight: '85vh', overflowY: 'auto', WebkitOverflowScrolling: 'touch', padding: '5vw 5vw 8vw' }}
+          <div className="kb-sheet relative w-full max-w-lg bg-surface-1 border-t border-token rounded-t-3xl animate-slide-up safe-area-bottom"
+            style={{ maxHeight: '85dvh', overflowY: 'auto', overscrollBehavior: 'contain', WebkitOverflowScrolling: 'touch', padding: '5vw 5vw 8vw' }}
             onClick={e => e.stopPropagation()}>
             <div className="w-10 h-1 bg-surface-3 rounded-full mx-auto" style={{ marginBottom: '4vw' }} />
             <div className="flex items-center gap-3" style={{ marginBottom: '4vw' }}>
@@ -679,44 +682,45 @@ export default function MobileMachineDetail({ machine: initialMachine, onBack, o
 
       {/* ═══ MODAL — Risolvi + Registra ═══ */}
       {resolveReport && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center" onClick={() => setResolveReport(null)} role="dialog" aria-modal="true" aria-labelledby="resolve-report-title">
+        <div className="kb-fit fixed inset-0 z-50 flex items-end justify-center" onClick={() => setResolveReport(null)} role="dialog" aria-modal="true" aria-labelledby="resolve-report-title">
           <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" aria-hidden="true" />
-          <div className="relative w-full max-w-lg bg-surface-1 border-t border-token rounded-t-3xl p-[5vw] pb-[8vw] animate-slide-up safe-area-bottom"
-            style={{ maxHeight: '75vh', overflowY: 'auto', WebkitOverflowScrolling: 'touch' }}
+          <div className="kb-sheet relative w-full max-w-lg bg-surface-1 border-t border-token rounded-t-3xl animate-slide-up safe-area-bottom"
+            style={{ maxHeight: '85dvh', overflowY: 'auto', overscrollBehavior: 'contain', WebkitOverflowScrolling: 'touch', padding: '5vw 5vw 8vw' }}
             onClick={e => e.stopPropagation()}>
-            <div className="w-10 h-1 bg-surface-3 rounded-full mx-auto mb-[4vw]" />
-            <div className="flex items-center gap-3 mb-[4vw]">
-              <div className="w-12 h-12 bg-amber-500/15 rounded-xl flex items-center justify-center">
+            <div className="w-10 h-1 bg-surface-3 rounded-full mx-auto" style={{ marginBottom: '4vw' }} />
+            <div className="flex items-center gap-3" style={{ marginBottom: '4vw' }}>
+              <div className="w-12 h-12 bg-amber-500/15 rounded-xl flex items-center justify-center shrink-0">
                 <Wrench size={24} className="text-amber-400" />
               </div>
               <div className="flex-1 min-w-0">
                 <h3 id="resolve-report-title" className="text-lg font-bold text-themed">Risolvi e Registra</h3>
                 <p className="text-sm text-faint truncate">{resolveReport.title}</p>
-                <p className="font-mono text-[10.5px] uppercase tracking-wider text-faint truncate mt-0.5">
+                <p className="font-mono text-[10.5px] uppercase tracking-wider text-faint truncate" style={{ marginTop: 2 }}>
                   {resolveReport.created_by_name} · {timeAgo(resolveReport.created_at)}
                 </p>
               </div>
             </div>
-            <div className="space-y-[3vw] mb-[4vw]">
+            <div className="flex flex-col gap-[3vw]" style={{ marginBottom: '4vw' }}>
               <div>
-                <label className="block text-sm text-muted mb-[1.5vw] font-semibold">Cosa hai fatto?</label>
+                <label className="block text-sm text-muted font-semibold" style={{ marginBottom: '1.5vw' }}>Cosa hai fatto?</label>
                 <textarea value={resolveNote} onChange={e => setResolveNote(e.target.value)}
-                  placeholder="Es. Sostituita guarnizione" className="w-full input-field rounded-2xl px-4 py-[3vw] text-base resize-none" rows={3} />
+                  placeholder="Es. Sostituita guarnizione" className="w-full input-field rounded-2xl text-base resize-none" rows={3}
+                  style={{ padding: '3vw 16px' }} />
               </div>
               <div className="grid grid-cols-2 gap-[3vw]">
                 <div>
-                  <label className="block text-sm text-muted mb-[1.5vw] font-semibold">Durata (min)</label>
-                  <input type="number" value={resolveDuration} onChange={e => setResolveDuration(e.target.value)}
-                    placeholder="60" className="w-full input-field rounded-2xl px-4 py-[3vw] text-base" />
+                  <label className="block text-sm text-muted font-semibold" style={{ marginBottom: '1.5vw' }}>Durata (min)</label>
+                  <input type="number" inputMode="numeric" value={resolveDuration} onChange={e => setResolveDuration(e.target.value)}
+                    placeholder="60" className="w-full input-field rounded-2xl text-base" style={{ padding: '3vw 16px' }} />
                 </div>
                 <div>
-                  <label className="block text-sm text-muted mb-[1.5vw] font-semibold">Ricambi</label>
+                  <label className="block text-sm text-muted font-semibold" style={{ marginBottom: '1.5vw' }}>Ricambi</label>
                   <input type="text" value={resolveParts} onChange={e => setResolveParts(e.target.value)}
-                    placeholder="Filtro XF-420" className="w-full input-field rounded-2xl px-4 py-[3vw] text-base" />
+                    placeholder="Filtro XF-420" className="w-full input-field rounded-2xl text-base" style={{ padding: '3vw 16px' }} />
                 </div>
               </div>
             </div>
-            <p className="text-xs text-faint text-center mb-[3vw]">La segnalazione verrà chiusa e l'intervento registrato</p>
+            <p className="text-xs text-faint text-center" style={{ marginBottom: '3vw' }}>La segnalazione verrà chiusa e l'intervento registrato</p>
             <div className="flex gap-[3vw]">
               <button onClick={handleResolveAndLog} disabled={resolving}
                 className="flex-1 h-[68px] rounded-2xl text-lg font-bold text-white flex items-center justify-center gap-2 press-scale transition-all"

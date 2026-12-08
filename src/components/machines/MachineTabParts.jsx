@@ -13,8 +13,12 @@
  * della lista cartelle sarebbero due liste che divergono.
  */
 
-import { X, Images, Camera } from 'lucide-react'
+import { useState } from 'react'
+import { X, Images, Camera, Share2 } from 'lucide-react'
 import { FIELD_DOC_CATEGORIES } from '../../lib/machineDocCategories'
+import { buildDocumentText, shareOrCopy } from '../../lib/share'
+import { useHaptic } from '../../hooks/useHaptic'
+import { useToast } from '../../hooks/useToast'
 import { padX } from './machineTabs'
 
 export function TabHeading({ children }) {
@@ -77,6 +81,44 @@ export function TabActionRow({ icon: Icon, label, onClick, tone }) {
     >
       {Icon && <Icon size={20} strokeWidth={2} />}
       <span className="font-mono text-[12px] uppercase tracking-wider">{label}</span>
+    </button>
+  )
+}
+
+// ──────────────────────────────────────────────────────────────
+// ShareDocButton — il tasto a destra di una riga documento
+// ──────────────────────────────────────────────────────────────
+//
+// Il documento si apre toccando il nome (la riga è il link); il tasto
+// a destra lo passa a chi serve — il manuale al collega, lo schema al
+// quadrista — col foglio di condivisione del telefono. Parte il link,
+// non il file: un PDF da 20 MB non si scarica nel tempo di un tocco.
+// Dove il foglio non c'è, il link finisce negli appunti.
+export function ShareDocButton({ machine, doc }) {
+  const haptic = useHaptic()
+  const toast = useToast()
+  const [busy, setBusy] = useState(false)
+
+  const share = async () => {
+    if (busy) return
+    haptic.light()
+    setBusy(true)
+    const outcome = await shareOrCopy({ title: doc.name, text: buildDocumentText(machine, doc) })
+    if (outcome === 'copied') toast.success('Link del documento copiato')
+    if (outcome === 'failed') toast.error('Impossibile condividere')
+    setBusy(false)
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={share}
+      disabled={busy}
+      aria-label={`Condividi ${doc.name}`}
+      className="w-[56px] h-[56px] rounded-2xl flex items-center justify-center shrink-0 active:bg-surface-3 transition-colors"
+      style={{ border: '1px solid var(--color-border)', opacity: busy ? 0.6 : 1 }}
+    >
+      <Share2 size={22} style={{ color: 'var(--color-primary)' }} />
     </button>
   )
 }

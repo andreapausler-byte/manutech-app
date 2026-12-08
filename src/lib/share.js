@@ -1,4 +1,5 @@
-// Condivisione verso WhatsApp/clipboard di segnalazioni e chat.
+// Condivisione verso WhatsApp/clipboard di segnalazioni, chat e, dalla
+// v5.41, della scheda macchina: targhetta, documenti, foto.
 // I testi sono composti in italiano con i label di constants.js.
 // Tre canali di uscita, scelti dal chiamante:
 //   - openWhatsApp(text)  → wa.me (o scheme whatsapp:// da PWA installata
@@ -7,6 +8,7 @@
 //   - copyText(text)      → clipboard
 
 import { STATUS, SEVERITY, REPORT_TYPES, formatDate, formatTicketId } from './constants'
+import { splitPlateText } from './nameplate'
 
 const ROLE_LABELS = { admin: 'Admin', tecnico: 'Tecnico', operatore: 'Operatore', guest: 'Ospite' }
 
@@ -18,7 +20,7 @@ const DESCRIPTION_LIMIT = 600
 const PHOTO_LINKS_LIMIT = 3
 
 // In demo mode i media sono data-URL base64: non condivisibili fuori dall'app.
-const isShareableUrl = (url) => typeof url === 'string' && /^https?:\/\//i.test(url)
+export const isShareableUrl = (url) => typeof url === 'string' && /^https?:\/\//i.test(url)
 
 export const reportAppLink = (report) => `${window.location.origin}/reports/${report.id}`
 export const guestChatLink = (reportId, token) => `${window.location.origin}/guest/${reportId}/${token}`
@@ -110,23 +112,105 @@ export function buildChatTranscript(report, comments, { url, guest = false } = {
   return lines.join('\n')
 }
 
+// La targhetta come testo da incollare: in una chat col fornitore, in
+// un ordine ricambi, in una mail. Una voce per riga, perché chi la riceve
+// cerca la matricola o la tensione, non legge il paragrafo.
+// Con `photoLink` in coda il link alla foto (quando la foto non viaggia
+// già come allegato).
+export function buildNameplateText(machine, { photoLink = true } = {}) {
+  const lines = [`🏷️ Targhetta — ${machine.name}`]
+  if (machine.manufacturer) lines.push(`Costruttore: ${machine.manufacturer}`)
+  if (machine.model) lines.push(`Modello: ${machine.model}`)
+  if (machine.serial_number) lines.push(`Matricola: ${machine.serial_number}`)
+  if (machine.year) lines.push(`Anno: ${machine.year}`)
+  const items = splitPlateText(machine.nameplate?.text)
+  if (items.length) {
+    lines.push('Dati di targa:')
+    items.forEach(i => lines.push(`• ${i}`))
+  }
+  const photo = machine.nameplate?.photo_url
+  if (photoLink && isShareableUrl(photo)) lines.push(`📷 ${photo}`)
+  return lines.join('\n')
+}
+
+// Un documento della macchina: nome, di che macchina (e pezzo) è, link.
+export function buildDocumentText(machine, doc) {
+  const where = [machine?.name, doc.component_name].filter(Boolean).join(' · ')
+  return [`📄 ${doc.name}`, where, doc.url].filter(Boolean).join('\n')
+}
+
 // ── Canali di uscita ─────────────────────────────────────
 
 export const canNativeShare = () => typeof navigator !== 'undefined' && !!navigator.share
 
 // Esiti: 'shared' | 'aborted' (annullato dall'utente) | 'failed' | 'unsupported'
-export async function nativeShare({ title, text }) {
+// Con `files` (già pronti: vedi `fetchShareFile`) la foto viaggia come
+// allegato, dove il telefono lo permette; altrimenti parte solo il testo.
+export async function nativeShare({ title, text, files = null }) {
   if (!canNativeShare()) return 'unsupported'
+  const data = { title, text }
+  if (files?.length && navigator.canShare?.({ files })) data.files = files
   try {
-    await navigator.share({ title, text })
+    await navigator.share(data)
     return 'shared'
   } catch (err) {
     return err?.name === 'AbortError' ? 'aborted' : 'failed'
   }
 }
 
+// Fuori da https o con i permessi negati `navigator.clipboard` non c'è o
+// rifiuta: il vecchio execCommand su un textarea nascosto copre quei casi.
 export async function copyText(text) {
-  await navigator.clipboard.writeText(text)
+  try {
+    await navigator.clipboard.writeText(text)
+  } catch (err) {
+    const ta = document.createElement('textarea')
+    ta.value = text
+    ta.setAttribute('readonly', '')
+    ta.style.position = 'fixed'
+    ta.style.opacity = '0'
+    document.body.appendChild(ta)
+    ta.select()
+    const ok = document.execCommand('copy')
+    document.body.removeChild(ta)
+    if (!ok) throw err
+  }
+}
+
+// Condividi col foglio di sistema; dove non c'è, o non va, copia il testo.
+// Esiti: 'shared' | 'aborted' | 'copied' | 'failed'
+export async function shareOrCopy({ title, text, files = null }) {
+  const outcome = await nativeShare({ title, text, files })
+  if (outcome === 'shared' || outcome === 'aborted') return outcome
+  try {
+    await copyText(text)
+    return 'copied'
+  } catch {
+    return 'failed'
+  }
+}
+
+// La foto come file da allegare alla condivisione. Va preparata PRIMA del
+// tocco: `navigator.share` vuole il gesto dell'utente, e un download in
+// mezzo lo fa scadere (vedi ShareReportSheet). Chi la usa la scarica
+// quando la foto compare (è la stessa che il browser ha appena mostrato)
+// e al tocco usa quello che c'è; se non c'è ancora, parte il link.
+// `null` se il telefono non sa condividere file o il download non va.
+export async function fetchShareFile(url, name) {
+  if (typeof File === 'undefined' || !navigator.canShare) return null
+  if (typeof url !== 'string' || !/^(https?:|data:)/i.test(url)) return null
+  try {
+    const res = await fetch(url)
+    if (!res.ok) return null
+    const blob = await res.blob()
+    const type = blob.type || 'image/jpeg'
+    const ext = type.split('/')[1]?.replace('jpeg', 'jpg') || 'jpg'
+    const safe = (name || 'foto').replace(/[\\/:*?"<>|]+/g, ' ').trim()
+    const file = new File([blob], /\.[a-z0-9]{2,4}$/i.test(safe) ? safe : `${safe}.${ext}`, { type })
+    return navigator.canShare({ files: [file] }) ? file : null
+  } catch {
+    return null
+  }
 }
 
 const isIosStandalonePwa = () => {

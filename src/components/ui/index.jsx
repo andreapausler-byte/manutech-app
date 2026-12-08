@@ -216,7 +216,8 @@ export function Modal({ open, onClose, title, children, size = 'md' }) {
   const maxW = size === 'lg' ? 640 : size === 'sm' ? 380 : 500
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center" onClick={onClose}
+    // kb-fit / kb-sheet: con la tastiera aperta la finestra sta sopra i tasti.
+    <div className="kb-fit fixed inset-0 z-50 flex items-center justify-center" onClick={onClose}
       style={{ alignItems: isDesktop ? 'center' : 'flex-end' }}>
       {/* Overlay */}
       <div style={{
@@ -229,6 +230,7 @@ export function Modal({ open, onClose, title, children, size = 'md' }) {
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
+        className="kb-sheet"
         {...(isDesktop ? dragProps : {})}
         onClick={e => e.stopPropagation()}
         style={{

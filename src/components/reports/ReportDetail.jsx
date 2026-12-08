@@ -401,10 +401,12 @@ function ClosureSheet({ open, onClose, onSubmit, busy, reportId, components = []
     <div
       onClick={onClose}
       role="dialog" aria-modal="true" aria-labelledby="closure-sheet-title"
+      className="kb-fit"
       style={{ position: 'fixed', inset: 0, zIndex: 60, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}
     >
       <div aria-hidden="true" style={{ position: 'absolute', inset: 0, background: 'rgba(0,0,0,0.65)', animation: 'fadeIn 0.18s ease both' }} />
       <div
+        className="kb-sheet"
         onClick={e => e.stopPropagation()}
         style={{
           position: 'relative', width: '100%', maxWidth: 500,
@@ -515,10 +517,12 @@ function ClosureNoteSheet({ reportId, onClose, onSubmit, busy, autoDictate = fal
     <div
       onClick={onClose}
       role="dialog" aria-modal="true" aria-labelledby="closure-note-title"
+      className="kb-fit"
       style={{ position: 'fixed', inset: 0, zIndex: 60, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}
     >
       <div aria-hidden="true" style={{ position: 'absolute', inset: 0, background: 'rgba(0,0,0,0.65)', animation: 'fadeIn 0.18s ease both' }} />
       <div
+        className="kb-sheet"
         onClick={e => e.stopPropagation()}
         style={{
           position: 'relative', width: '100%', maxWidth: 500,

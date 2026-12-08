@@ -159,6 +159,26 @@ h1, h2, h3, h4 {
 .safe-area-bottom { padding-bottom: env(safe-area-inset-bottom, 0px); }
 .safe-area-top { padding-top: env(safe-area-inset-top, 0px); }
 
+/* ── TASTIERA APERTA ───────────────────────────────────── */
+/* Su Android la tastiera copre la pagina senza rimpicciolirla: un pannello
+   fisso a fondo schermo finirebbe sotto i tasti, col pulsante Salva e gli
+   ultimi campi irraggiungibili. Con la tastiera aperta (classe kb-open,
+   messa da lib/keyboardViewport) il pannello occupa solo la parte visibile. */
+html.kb-open .kb-fit {
+  top: var(--vv-top, 0px) !important;
+  bottom: auto !important;
+  height: var(--vv-height, 100%) !important;
+}
+html.kb-open .kb-sheet {
+  max-height: 100% !important;
+}
+/* Barre fisse col pulsante Salva: appoggiate sopra la tastiera. */
+html.kb-open .kb-footer {
+  top: calc(var(--vv-top, 0px) + var(--vv-height, 100%)) !important;
+  bottom: auto !important;
+  transform: translateY(-100%);
+}
+
 /* ── SCROLLBAR ─────────────────────────────────────────── */
 ::-webkit-scrollbar { width: 4px; }
 ::-webkit-scrollbar-track { background: transparent; }
