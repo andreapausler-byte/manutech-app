@@ -33,6 +33,9 @@ Nessuna migration: tutto passa dalle RPC già in produzione (`add_machine_attach
 
   Si scelgono più foto insieme. Partono una alla volta (sulla rete di stabilimento dieci upload insieme vanno in timeout) e il messaggio conta «foto 2 di 5». Se una non passa, le altre vanno avanti e alla fine si dice quante mancano.
 
+### Fixed
+- **La foto della targhetta si sceglie anche dalla galleria.** Nei moduli macchina e pezzo il riquadro «Targhetta» (e «Macchina») apriva solo la fotocamera. Chi aveva già la foto nel telefono doveva caricarla in galleria, dove non diventava la foto della targhetta: è successo con la Kosme. Ora il telefono offre fotocamera e galleria, e sotto il riquadro c'è scritto «Scatta o scegli».
+
 ### Note tecniche
 - `useMachineUpload` ha una sola pipeline per uno o più file, con `uploadPhotos(componente)`. `uploadDocument('foto')` porta lì.
 - I nomi dei file in storage hanno un suffisso casuale: due foto nello stesso millisecondo non si sovrascrivono.

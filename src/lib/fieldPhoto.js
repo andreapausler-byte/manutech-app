@@ -12,12 +12,18 @@
 
 import { db } from './supabase'
 
-/** Apre la fotocamera posteriore; `onFile` riceve il file scelto. */
+/**
+ * Chiede una foto; `onFile` riceve il file scelto.
+ *
+ * Niente `capture`: il telefono offre fotocamera e galleria insieme. La
+ * targhetta spesso è già nel rullino (fotografata prima, o arrivata in
+ * chat), e con la sola fotocamera l'unica strada era caricarla in
+ * galleria, dove non diventa la foto della targhetta.
+ */
 export function pickImage(onFile) {
   const input = document.createElement('input')
   input.type = 'file'
   input.accept = 'image/*'
-  input.capture = 'environment'
   input.onchange = (e) => {
     const file = e.target.files?.[0]
     if (file) onFile(file)

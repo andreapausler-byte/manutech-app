@@ -168,9 +168,10 @@ export function FormSheet({ title, subtitle, icon: Icon, tone = '#22d3ee', onClo
 }
 
 /**
- * Riquadro foto: vuoto è un tasto da 112px che apre la fotocamera; pieno
- * mostra la foto, che si rifà toccandola, e la X per toglierla (se c'è
- * `onClear`). Due affiancati (macchina e targhetta) stanno in una riga.
+ * Riquadro foto: vuoto è un tasto da 112px che fa scegliere tra
+ * fotocamera e galleria del telefono; pieno mostra la foto, che si cambia
+ * toccandola, e la X per toglierla (se c'è `onClear`). Due affiancati
+ * (macchina e targhetta) stanno in una riga.
  */
 export function PhotoTile({ label, preview, onPick, onClear }) {
   const haptic = useHaptic()
@@ -180,7 +181,7 @@ export function PhotoTile({ label, preview, onPick, onClear }) {
         {/* Toccare la foto la rifà: con i guanti è più facile che centrare la X */}
         {onPick
           ? (
-            <button type="button" onClick={() => { haptic.light(); onPick() }} aria-label={`Rifai: ${label}`}
+            <button type="button" onClick={() => { haptic.light(); onPick() }} aria-label={`Cambia: ${label}`}
               className="w-full h-full">
               <img src={preview} alt={label} className="w-full h-full object-cover" />
             </button>
@@ -209,6 +210,9 @@ export function PhotoTile({ label, preview, onPick, onClear }) {
       }}>
       <Camera size={28} />
       {label}
+      <span className="text-[12px] font-medium" style={{ color: 'var(--color-text-muted)' }}>
+        Scatta o scegli
+      </span>
     </button>
   )
 }
