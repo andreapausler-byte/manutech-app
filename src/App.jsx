@@ -14,6 +14,7 @@ const DesignPreview = lazy(() => import('./pages/DesignPreview'))
 const PendingApprovalScreen = lazy(() => import('./components/layout/PendingApprovalScreen'))
 const RejectedScreen = lazy(() => import('./components/layout/RejectedScreen'))
 const SuperAdminPendingOrgs = lazy(() => import('./pages/super-admin/SuperAdminPendingOrgs'))
+const OAuthConsentPage = lazy(() => import('./components/layout/OAuthConsentPage'))
 
 function AppLoader({ label = 'Caricamento ManuTech...' }) {
   return (
@@ -64,6 +65,16 @@ function getInviteToken() {
 const guestParams = getGuestParams()
 const inviteToken = getInviteToken()
 const isDesignPreview = window.location.pathname === '/design-preview'
+// Consenso OAuth per i client MCP (v5.43): Supabase Auth manda qui con
+// ?authorization_id=…; chi non è entrato passa prima dal login.
+const isOAuthConsent = window.location.pathname === '/oauth/consent'
+
+function OAuthConsentRoute() {
+  const { user, loading } = useAuth()
+  if (loading) return <AppLoader />
+  if (!user) return <Suspense fallback={<AppLoader />}><LoginPage /></Suspense>
+  return <Suspense fallback={<AppLoader />}><OAuthConsentPage /></Suspense>
+}
 
 function AuthenticatedApp() {
   const { user, loading } = useAuth()
@@ -125,6 +136,16 @@ export default function App() {
         <Suspense fallback={<AppLoader />}>
           <GuestChatPage reportId={guestParams.reportId} token={guestParams.token} />
         </Suspense>
+      </ThemeProvider>
+    )
+  }
+
+  if (isOAuthConsent) {
+    return (
+      <ThemeProvider>
+        <AuthProvider>
+          <OAuthConsentRoute />
+        </AuthProvider>
       </ThemeProvider>
     )
   }
