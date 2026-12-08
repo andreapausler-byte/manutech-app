@@ -27,7 +27,7 @@ import { useMemo, useState } from 'react'
 import {
   Package, Plus, Edit, Trash2, ExternalLink, FileText,
   Image as ImageIcon, Camera, FolderInput, X, Factory, Hash,
-  Calendar, Cog, AlertTriangle, CornerUpLeft, Loader2,
+  Calendar, Cog, AlertTriangle, CornerUpLeft, Loader2, Layers, Tag,
 } from 'lucide-react'
 import { timeAgo } from '../../../lib/constants'
 import { MACHINE_DOC_CATEGORIES, categoryLabel } from '../../../lib/machineDocCategories'
@@ -43,19 +43,21 @@ const PILL = { padding: '6px 10px', borderRadius: 2 }
 // ──────────────────────────────────────────────────────────────
 // Riga elenco: il pezzo, con quanto gli sta attaccato
 // ──────────────────────────────────────────────────────────────
-function ComponentRow({ component, files, openReports, selected, onSelect }) {
+function ComponentRow({ component, files, openReports, selected, onSelect, nested = false, childCount = 0 }) {
   return (
     <button
       onClick={() => onSelect(component.id)}
       className="w-full text-left flex items-center gap-2 border transition-all"
       style={{
         ...ROW,
+        marginLeft: nested ? 16 : 0, width: nested ? 'calc(100% - 16px)' : '100%',
         background: selected ? 'rgba(34,211,238,0.10)' : 'var(--color-surface-1)',
         borderColor: selected ? 'rgba(34,211,238,0.45)' : 'var(--color-border)',
+        borderLeft: nested ? `2px solid ${CYAN}66` : undefined,
       }}>
       <span className="w-7 h-7 grid place-items-center shrink-0"
         style={{ background: 'rgba(34,211,238,0.12)', borderRadius: 2 }}>
-        <Package size={14} style={{ color: CYAN }} />
+        {childCount > 0 ? <Layers size={14} style={{ color: CYAN }} /> : <Package size={14} style={{ color: CYAN }} />}
       </span>
       <span className="flex-1 min-w-0">
         <span className="block text-[12px] font-medium truncate" style={{ color: 'var(--color-text)' }}>
@@ -63,9 +65,16 @@ function ComponentRow({ component, files, openReports, selected, onSelect }) {
         </span>
         <span className="block text-[9px] uppercase tracking-wider truncate"
           style={{ marginTop: 2, fontFamily: F_MONO, color: 'var(--color-text-faint)' }}>
-          {[component.type, component.manufacturer, component.model].filter(Boolean).join(' · ') || '—'}
+          {[childCount > 0 ? `${childCount} pezz${childCount === 1 ? 'o' : 'i'}` : null, component.type, component.manufacturer, component.model].filter(Boolean).join(' · ') || '—'}
         </span>
       </span>
+      {component.created_by_name && !component.reviewed_at && (
+        <span className="text-[8.5px] uppercase tracking-wider shrink-0 font-bold"
+          style={{ padding: '1px 4px', fontFamily: F_MONO, color: '#f59e0b', background: 'rgba(245,158,11,0.12)' }}
+          title={`Aggiunto da ${component.created_by_name}: da rivedere`}>
+          nuovo
+        </span>
+      )}
       {/* Due numeri affiancati senza icona si leggono come uno solo: il
           triangolo dice guasti, il foglio dice file. */}
       {openReports > 0 && (
@@ -173,7 +182,7 @@ function AttachExisting({ candidates, onPick, onClose }) {
 // Scheda del componente selezionato
 // ──────────────────────────────────────────────────────────────
 function ComponentDetail({
-  component, files, candidates, reports, uploading,
+  component, parent, files, candidates, reports, uploading,
   onEdit, onDelete, onUpload, onAttach, onDetach, onRemoveFile, onOpenReport,
 }) {
   const [pickingCategory, setPickingCategory] = useState(false)
@@ -185,6 +194,7 @@ function ComponentDetail({
     ['Matricola', component.serial_number, Hash],
     ['Anno', component.year, Calendar],
   ].filter(([, value]) => value)
+  const nameplateText = component.nameplate?.text
 
   return (
     <div className="flex flex-col gap-3">
@@ -200,10 +210,16 @@ function ComponentDetail({
             style={{ fontFamily: F_DISPLAY, color: 'var(--color-text)' }}>
             {component.name}
           </h3>
-          {component.type && (
+          {(parent || component.type) && (
             <span className="block text-[9px] uppercase tracking-wider"
               style={{ marginTop: 2, fontFamily: F_MONO, color: CYAN }}>
-              {component.type}
+              {[parent ? `dentro ${parent.name}` : null, component.type].filter(Boolean).join(' · ')}
+            </span>
+          )}
+          {component.created_by_name && (
+            <span className="block text-[9px] uppercase tracking-wider"
+              style={{ marginTop: 2, fontFamily: F_MONO, color: component.reviewed_at ? 'var(--color-text-faint)' : '#f59e0b' }}>
+              Aggiunto da {component.created_by_name}{component.reviewed_at ? '' : ' · da rivedere'}
             </span>
           )}
         </div>
@@ -227,6 +243,13 @@ function ComponentDetail({
             </div>
           ))}
         </div>
+      )}
+
+      {nameplateText && (
+        <p className="text-[11px] leading-relaxed flex items-start gap-1.5" style={{ color: 'var(--color-text-secondary)', whiteSpace: 'pre-line' }}>
+          <Tag size={11} className="shrink-0" style={{ marginTop: 2, color: 'var(--color-text-faint)' }} />
+          {nameplateText}
+        </p>
       )}
 
       {component.notes && (
@@ -369,6 +392,21 @@ export default function MachineComponentsTab({
     return map
   }, [reports])
 
+  // Albero a due livelli (071): ogni gruppo seguito dai suoi pezzi.
+  const ordered = useMemo(() => {
+    const ids = new Set(components.map(c => c.id))
+    const kids = {}
+    const top = []
+    for (const c of components) {
+      if (c.parent_id && ids.has(c.parent_id)) (kids[c.parent_id] = kids[c.parent_id] || []).push(c)
+      else top.push(c)
+    }
+    return top.flatMap(c => [
+      { c, nested: false, childCount: (kids[c.id] || []).length },
+      ...(kids[c.id] || []).map(k => ({ c: k, nested: true, childCount: 0 })),
+    ])
+  }, [components])
+
   const selected = components.find(c => c.id === selectedId) || components[0] || null
 
   const newButton = (
@@ -410,10 +448,12 @@ export default function MachineComponentsTab({
 
       <div className="grid gap-3 items-start" style={{ gridTemplateColumns: 'minmax(200px, 260px) 1fr' }}>
         <div className="flex flex-col gap-1">
-          {components.map(c => (
+          {ordered.map(({ c, nested, childCount }) => (
             <ComponentRow
               key={c.id}
               component={c}
+              nested={nested}
+              childCount={childCount}
               files={(filesByComponent[c.id] || []).length}
               openReports={(reportsByComponent[c.id] || []).length}
               selected={selected?.id === c.id}
@@ -426,6 +466,7 @@ export default function MachineComponentsTab({
           {selected && (
             <ComponentDetail
               component={selected}
+              parent={selected.parent_id ? components.find(c => c.id === selected.parent_id) : null}
               files={filesByComponent[selected.id] || []}
               candidates={unassigned}
               reports={reportsByComponent[selected.id] || []}

@@ -6,6 +6,76 @@ Il formato segue [Keep a Changelog](https://keepachangelog.com/it/1.1.0/) e il v
 
 ---
 
+## [Unreleased] — v5.38 — Le macchine si aggiornano dal campo
+
+Runbook: `docs/MIGRATION-071.md`. La migration **071** va eseguita a mano **prima del merge**. Senza la 071 il telefono si vede come prima, ma quando un tecnico crea o modifica una macchina o un componente compare il messaggio «va eseguita la migration 071».
+
+### Added
+- **Nuova macchina dal telefono**, per tecnici e admin. Campi:
+  - nome, con l'avviso «Esiste già?» quando c'è già una macchina simile;
+  - area, a chip con i colori della mappa;
+  - costruttore, modello, matricola, anno;
+  - dati di targa e note;
+  - una foto, che diventa la foto della scheda.
+
+  La stessa schermata modifica la scheda (matita in alto).
+- **Gruppi e pezzi**: dentro una macchina ci sono due livelli (es. Kosme → Riempitrice → valvola). Dal tab Componenti:
+  - si aggiunge un gruppo o un pezzo;
+  - si sposta un pezzo con «Dove sta»;
+  - si aggiungono i pezzi dentro un gruppo.
+
+  Il database rifiuta un terzo livello.
+- **Nuovo piano di manutenzione dal telefono**, su tutta la macchina oppure su un gruppo o un pezzo:
+  - frequenza a chip: 7, 14, 30, 90, 180 o 365 giorni, oppure un altro numero;
+  - chi lo fa: io, un collega, nessuno;
+  - istruzioni.
+
+  Il dettaglio di un componente mostra i suoi piani.
+- **Schemi Elettrici**: nuova cartella documenti per quadri, morsettiere e PLC. Sul telefono è la prima cartella, con l'icona gialla. Con più di 3 documenti compaiono i chip per cartella, da 56 px.
+- **Dati di targa**: un campo di testo su macchina e componente, anche in console. Per ora si scrive a mano. Qui andrà la lettura della foto della targhetta (fase 3).
+- **QR che apre la scheda**: il QR stampato dalla console ora è un link (`/machines/<id>`). Inquadrandolo con la fotocamera del telefono si apre l'app su quella macchina:
+  - il tecnico arriva sulla scheda;
+  - l'operatore sulla segnalazione, con la macchina già scelta;
+  - l'admin sul dettaglio in console.
+
+  Lo scanner dell'app legge sia i QR nuovi sia quelli vecchi.
+- **«Dal campo, da rivedere»** in console Macchinari, solo per l'admin: elenca le macchine e i componenti aggiunti dai tecnici, con il bottone «Rivisto». Il tecnico non aspetta l'admin: la revisione viene dopo.
+
+### Changed
+- **Elenco Macchine del telefono**, rifatto per chi lavora con i guanti:
+  - in cima il bottone «Inquadra il QR», da 68 px;
+  - ricerca su nome, area, costruttore, modello e matricola;
+  - chip delle aree con i colori della mappa. Risponde alla domanda aperta della v5.36: «Reparto» a testo libero non serve più per filtrare;
+  - la sezione «Aperte di recente»;
+  - in cima le macchine con segnalazioni aperte;
+  - righe da 84 px.
+- **Documenti della macchina**, ordinati per cartella: schemi elettrici, manuali di manutenzione, manuali d'uso, schede tecniche, certificati.
+- **Chi crea e modifica macchine e componenti**: la decisione del 28/8, che riservava la creazione dei componenti all'admin, è rivista.
+  - Tecnici e admin creano e modificano macchine e componenti.
+  - Eliminarli resta solo dell'admin.
+  - Gli operatori leggono e segnalano.
+- Nell'intestazione della scheda il nome della macchina va su due righe invece di essere troncato.
+
+### Security
+- La policy `allow_all_machines` su `machines` (`USING (true)`) permetteva a ogni utente autenticato di modificare o eliminare qualsiasi macchina, anche di un'altra organizzazione. Ora ci sono quattro policy:
+  - lettura per chi è nell'organizzazione;
+  - creazione e modifica per tecnici e admin;
+  - eliminazione solo per l'admin.
+
+### Note
+- La migration 071 aggiunge:
+  - `machine_components.parent_id`, con un trigger che impone due livelli al massimo e che il gruppo stia sulla stessa macchina del pezzo;
+  - `created_by`, `created_by_name`, `reviewed_at` e `reviewed_by` su macchine e componenti. Li timbra il database: l'autore non si può cambiare e solo l'admin segna una riga come rivista. Le righe esistenti risultano già riviste;
+  - la colonna `nameplate` (JSONB) per i dati di targa;
+  - l'RPC `create_machine_component` con `_parent_id` e `_nameplate`, aperta ai tecnici;
+  - `schema_elettrico` tra le categorie degli allegati.
+
+  Provata in locale su PostgreSQL 16: applicata, riapplicata, annullata e applicata di nuovo.
+- Il link del QR usa l'indirizzo del sito da cui lo si stampa. Per stampare i QR da un'anteprima si imposta `VITE_PUBLIC_APP_URL` (vedi `.env.example`). I QR già stampati (JSON) funzionano ancora con lo scanner dell'app, ma non con la fotocamera.
+- In demo tutto funziona su localStorage, compresi i piani di manutenzione, che prima non si salvavano.
+
+---
+
 ## [Unreleased] — v5.37 — Il tecnico ha la giornata sotto controllo
 
 Nessuna migration. Disegno: prototipo «Tab Oggi del tecnico» (claude.ai, 8/12).

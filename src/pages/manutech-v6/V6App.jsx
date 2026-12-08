@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState, lazy, Suspense } from 'react'
+import React, { useCallback, useEffect, useMemo, useState, lazy, Suspense } from 'react'
 import { LogOut, Sun, Moon, Settings, Bell, X } from 'lucide-react'
 import { Shell, MT, fMono } from '../../components/manutech'
 import { useAuth } from '../../contexts/AuthContext'
@@ -91,12 +91,18 @@ function AdminPageFrame({ title, crumbs, children, fullBleed = false, actionsRef
   )
 }
 
-export default function V6App({ userName, initialReportId }) {
+export default function V6App({ userName, initialReportId, initialMachineId }) {
   const { user, logout } = useAuth()
   const { toggleMode, isDark } = useTheme()
   const [route, setRoute] = useState(() =>
-    initialReportId ? { name: 'reports' } : { name: 'dashboard' }
+    initialReportId ? { name: 'reports' }
+      // QR della macchina inquadrato da un admin: la sua scheda in console
+      : initialMachineId ? { name: 'machines', machineId: initialMachineId }
+        : { name: 'dashboard' }
   )
+  useEffect(() => {
+    if (initialMachineId) window.history.replaceState({}, '', '/')
+  }, [initialMachineId])
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [topBarSlot, setTopBarSlot] = useState(null)
 

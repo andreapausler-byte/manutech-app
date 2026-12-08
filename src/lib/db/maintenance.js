@@ -1,4 +1,5 @@
 import { supabase, supabaseUrl, supabaseAnonKey, getMyOrgId } from './_client'
+import { KEYS, getStore, setStore } from './_demoStore'
 
 // Un intervento letto da solo porta con sé macchina, pezzo, piano e
 // segnalazione d'origine: la scheda di dettaglio li mostra senza altre query.
@@ -41,6 +42,26 @@ async function writeLog(log, merge) {
   return { ...log, ...merge(log, { hasExtraData: true }) }
 }
 
+// Demo: i piani restano nel localStorage, con pezzo e macchina accanto
+// come li restituirebbe la select con join di Supabase.
+const DEMO_PLANS = 'manutech_maintenance_plans'
+function demoPlans(machineId) {
+  const comps = Object.fromEntries(getStore('manutech_components').map(c => [c.id, c]))
+  const machinesById = Object.fromEntries(getStore(KEYS.machines).map(m => [m.id, m]))
+  return getStore(DEMO_PLANS)
+    .filter(p => !machineId || p.machine_id === machineId)
+    .map(p => {
+      const c = p.component_id ? comps[p.component_id] : null
+      const m = machinesById[p.machine_id]
+      return {
+        ...p,
+        component: c ? { id: c.id, name: c.name, type: c.type } : null,
+        machine: m ? { id: m.id, name: m.name, department: m.department } : null,
+      }
+    })
+    .sort((a, b) => (a.name || '').localeCompare(b.name || ''))
+}
+
 export const maintenance = {
   // ─── MAINTENANCE PLANS ───
   async getMaintenancePlans(machineId) {
@@ -51,7 +72,7 @@ export const maintenance = {
       if (error) throw error
       return data || []
     }
-    return []
+    return demoPlans(machineId)
   },
 
   async getAllMaintenancePlans() {
@@ -61,7 +82,7 @@ export const maintenance = {
       if (error) throw error
       return data || []
     }
-    return []
+    return demoPlans()
   },
 
   // Piani con macchina inclusa (evita join client-side)
@@ -73,7 +94,7 @@ export const maintenance = {
       if (error) throw error
       return data || []
     }
-    return []
+    return demoPlans()
   },
 
   // Ultimo log per ogni piano
@@ -124,7 +145,9 @@ export const maintenance = {
       if (error) throw error
       return data
     }
-    return { ...plan, id: `mp-${Date.now()}`, created_at: new Date().toISOString() }
+    const created = { ...plan, id: `mp-${Date.now()}`, created_at: new Date().toISOString() }
+    setStore(DEMO_PLANS, [...getStore(DEMO_PLANS), created])
+    return created
   },
 
   async updateMaintenancePlan(id, updates) {

@@ -25,6 +25,39 @@ function retagDemoAttachments(componentId, name) {
   if (touched) setStore(KEYS.machines, next)
 }
 
+// Migration 071: anagrafica dal campo (tecnici che creano macchine e
+// componenti, gruppi → pezzi, dati di targa, "da rivedere").
+export const MIGRATION_071 = 'Per aggiornare macchine e componenti dal telefono va eseguita la migration 071 sul database (docs/MIGRATION-071.md)'
+
+// Colonna o funzione che il server non conosce ancora: la 071 non c'è.
+// PGRST204 = colonna sconosciuta, PGRST202 = funzione (o firma) sconosciuta,
+// 42703 = colonna inesistente detta da Postgres.
+function needs071(error) {
+  return ['PGRST204', 'PGRST202', '42703'].includes(error?.code)
+}
+
+// Demo: chi sta scrivendo. In Supabase lo sa il trigger della 071.
+function demoAuthor() {
+  try {
+    const u = JSON.parse(localStorage.getItem(KEYS.session) || 'null')
+    return u ? { id: u.id, name: u.name, role: u.role } : null
+  } catch { return null }
+}
+
+// Demo: lo stesso timbro che in Supabase mette `stamp_registry_author`.
+// Creato da un admin = già rivisto; da un tecnico = da rivedere.
+function demoStamp() {
+  const me = demoAuthor()
+  const now = new Date().toISOString()
+  return {
+    created_at: now,
+    created_by: me?.id || null,
+    created_by_name: me?.name || null,
+    reviewed_at: !me || me.role === 'admin' ? now : null,
+    reviewed_by: me?.role === 'admin' ? me.id : null,
+  }
+}
+
 export const machines = {
   async getMachines() {
     if (supabase) {
@@ -51,11 +84,11 @@ export const machines = {
   async createMachine(machine) {
     if (supabase) {
       const { data, error } = await supabase.from('machines').insert(machine).select().single()
-      if (error) throw error
+      if (error) throw needs071(error) ? new Error(MIGRATION_071) : error
       return data
     }
     const list = getStore(KEYS.machines)
-    const newMachine = { ...machine, id: `mac-${Date.now()}`, created_at: new Date().toISOString() }
+    const newMachine = { ...machine, id: `mac-${Date.now()}`, ...demoStamp() }
     list.push(newMachine)
     setStore(KEYS.machines, list)
     return newMachine
@@ -63,8 +96,10 @@ export const machines = {
 
   async updateMachine(id, updates) {
     if (supabase) {
-      const { data, error } = await supabase.from('machines').update(updates).eq('id', id).select().single()
-      if (error) throw error
+      const { data, error } = await supabase.from('machines').update(updates).eq('id', id).select().maybeSingle()
+      if (error) throw needs071(error) ? new Error(MIGRATION_071) : error
+      // RLS (071): nessuna riga = ruolo che non può modificare.
+      if (!data) throw new Error('Permessi insufficienti: le schede macchina le modificano tecnici e admin')
       return data
     }
     const list = getStore(KEYS.machines)
@@ -83,6 +118,52 @@ export const machines = {
     }
     const list = getStore(KEYS.machines).filter(m => m.id !== id)
     setStore(KEYS.machines, list)
+  },
+
+  // ─── DA RIVEDERE (071) ───
+  // Quello che i tecnici hanno creato dal campo e un admin non ha ancora
+  // guardato. Senza la 071 la colonna non c'è: lista vuota, non un errore.
+  async getRegistryToReview() {
+    if (supabase) {
+      const [m, c] = await Promise.all([
+        supabase.from('machines').select('id, name, department, area_id, created_by_name, created_at')
+          .is('reviewed_at', null).order('created_at', { ascending: false }),
+        supabase.from('machine_components').select('id, name, machine_id, parent_id, created_by_name, created_at, machine:machines(id, name)')
+          .is('reviewed_at', null).order('created_at', { ascending: false }),
+      ])
+      const error = m.error || c.error
+      if (error) {
+        if (needs071(error)) return { machines: [], components: [] }
+        throw error
+      }
+      return { machines: m.data || [], components: c.data || [] }
+    }
+    const list = getStore(KEYS.machines)
+    const byId = Object.fromEntries(list.map(x => [x.id, x]))
+    return {
+      machines: list.filter(x => x.created_by && !x.reviewed_at),
+      components: getStore('manutech_components')
+        .filter(x => x.created_by && !x.reviewed_at)
+        .map(x => ({ ...x, machine: byId[x.machine_id] ? { id: x.machine_id, name: byId[x.machine_id].name } : null })),
+    }
+  },
+
+  // Solo admin: il trigger della 071 ignora `reviewed_at` scritto da altri.
+  async markReviewed(kind, id) {
+    const table = kind === 'component' ? 'machine_components' : 'machines'
+    const reviewed_at = new Date().toISOString()
+    if (supabase) {
+      const { data, error } = await supabase.from(table).update({ reviewed_at }).eq('id', id).select().maybeSingle()
+      if (error) throw needs071(error) ? new Error(MIGRATION_071) : error
+      return data
+    }
+    const key = kind === 'component' ? 'manutech_components' : KEYS.machines
+    const items = getStore(key)
+    const idx = items.findIndex(x => x.id === id)
+    if (idx === -1) return null
+    items[idx] = { ...items[idx], reviewed_at, reviewed_by: demoAuthor()?.id || null }
+    setStore(key, items)
+    return items[idx]
   },
 
   // Aggiorna l'ordine di tutti i macchinari (drag & drop catena)
@@ -225,9 +306,12 @@ export const machines = {
     return getStore('manutech_components').filter(c => c.machine_id === machineId)
   },
 
+  // Passa dalla RPC: dalla 071 la può chiamare anche il tecnico, e può
+  // mettere il pezzo dentro un gruppo (`parent_id`, due livelli al massimo:
+  // lo controlla un trigger e il suo messaggio arriva così com'è).
   async createMachineComponent(component) {
     if (supabase) {
-      const { data: rpcData, error: rpcError } = await supabase.rpc('create_machine_component', {
+      const args = {
         _machine_id: component.machine_id,
         _name: component.name,
         _type: component.type || null,
@@ -236,16 +320,37 @@ export const machines = {
         _model: component.model || null,
         _year: component.year || null,
         _notes: component.notes || null,
-      })
+      }
+      // Solo se servono: senza, la chiamata funziona anche prima della 071.
+      if (component.parent_id) args._parent_id = component.parent_id
+      if (component.nameplate) args._nameplate = component.nameplate
+      const { data: rpcData, error: rpcError } = await supabase.rpc('create_machine_component', args)
       if (!rpcError && rpcData) return rpcData
+      if (rpcError?.code === 'PGRST202' && (args._parent_id || args._nameplate)) throw new Error(MIGRATION_071)
+      // Prima della 071 la RPC risponde così a un tecnico
+      if (rpcError && /Solo admin/i.test(rpcError.message || '')) throw new Error(MIGRATION_071)
+      if (rpcError && rpcError.code !== 'PGRST202') throw rpcError
       if (rpcError) console.warn('[ManuTech] RPC fallback:', rpcError.message)
       const insertData = { ...component, org_id: await getMyOrgId() }
       const { data, error } = await supabase.from('machine_components').insert(insertData).select().single()
-      if (error) throw error
+      if (error) throw needs071(error) ? new Error(MIGRATION_071) : error
       return data
     }
     const items = getStore('manutech_components')
-    const newItem = { ...component, id: `comp-${Date.now()}`, created_at: new Date().toISOString() }
+    // Demo: le stesse regole del trigger `check_component_parent`.
+    if (component.parent_id) {
+      const parent = items.find(c => c.id === component.parent_id)
+      if (!parent || parent.machine_id !== component.machine_id) throw new Error('Gruppo non trovato')
+      if (parent.parent_id) throw new Error(`Massimo due livelli: «${parent.name}» è già un pezzo dentro un gruppo`)
+    }
+    const siblings = items.filter(c => c.machine_id === component.machine_id && (c.parent_id || null) === (component.parent_id || null))
+    const newItem = {
+      ...component,
+      parent_id: component.parent_id || null,
+      id: `comp-${Date.now()}`,
+      sort_order: siblings.reduce((max, c) => Math.max(max, c.sort_order || 0), 0) + 1,
+      ...demoStamp(),
+    }
     items.push(newItem)
     setStore('manutech_components', items)
     return newItem
@@ -254,8 +359,10 @@ export const machines = {
   async updateMachineComponent(id, updates) {
     if (supabase) {
       const { data, error } = await supabase.from('machine_components')
-        .update({ ...updates, updated_at: new Date().toISOString() }).eq('id', id).select().single()
-      if (error) throw error
+        .update({ ...updates, updated_at: new Date().toISOString() }).eq('id', id).select().maybeSingle()
+      if (error) throw needs071(error) ? new Error(MIGRATION_071) : error
+      // RLS: prima della 071 i componenti li modifica solo l'admin.
+      if (!data) throw new Error(MIGRATION_071)
       return data
     }
     const items = getStore('manutech_components')
@@ -275,7 +382,10 @@ export const machines = {
       if (error) throw error
       return
     }
-    const items = getStore('manutech_components').filter(c => c.id !== id)
+    // Come ON DELETE SET NULL: i pezzi del gruppo risalgono alla macchina.
+    const items = getStore('manutech_components')
+      .filter(c => c.id !== id)
+      .map(c => (c.parent_id === id ? { ...c, parent_id: null } : c))
     setStore('manutech_components', items)
     retagDemoAttachments(id, null)
   },

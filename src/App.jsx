@@ -2,6 +2,7 @@ import { useMemo, lazy, Suspense } from 'react'
 import { AuthProvider, useAuth } from './contexts/AuthContext'
 import { ThemeProvider } from './contexts/ThemeContext'
 import { Spinner } from './components/ui'
+import { machineIdFromPath } from './lib/machineLink'
 
 const LoginPage = lazy(() => import('./components/layout/LoginPage'))
 const MobileLayout = lazy(() => import('./components/layout/MobileLayout'))
@@ -70,6 +71,8 @@ function AuthenticatedApp() {
     const match = window.location.pathname.match(/^\/reports\/(.+)$/)
     return match ? match[1] : null
   }, [])
+  // Il QR sulla macchina (v5.38): /machines/<id> apre la sua scheda.
+  const initialMachineId = useMemo(() => machineIdFromPath(), [])
 
   if (loading) return <AppLoader />
 
@@ -97,12 +100,12 @@ function AuthenticatedApp() {
   if (user.role === 'admin') {
     return (
       <Suspense fallback={<AppLoader />}>
-        <V6App userName={user.name} initialReportId={initialReportId} />
+        <V6App userName={user.name} initialReportId={initialReportId} initialMachineId={initialMachineId} />
       </Suspense>
     )
   }
-  if (user.role === 'operatore') return <Suspense fallback={<AppLoader />}><OperatorApp initialReportId={initialReportId} /></Suspense>
-  return <Suspense fallback={<AppLoader />}><MobileLayout initialReportId={initialReportId} /></Suspense>
+  if (user.role === 'operatore') return <Suspense fallback={<AppLoader />}><OperatorApp initialReportId={initialReportId} initialMachineId={initialMachineId} /></Suspense>
+  return <Suspense fallback={<AppLoader />}><MobileLayout initialReportId={initialReportId} initialMachineId={initialMachineId} /></Suspense>
 }
 
 export default function App() {

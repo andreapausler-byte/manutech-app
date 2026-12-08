@@ -10,8 +10,8 @@
  * apre l'intervento registrato, per vedere cosa è stato fatto e da chi.
  */
 
-import { CheckCircle, ShieldCheck, History, ChevronRight } from 'lucide-react'
-import { TabHeading, TabEmptyFrame } from './MachineTabParts'
+import { CheckCircle, ShieldCheck, History, ChevronRight, CalendarClock } from 'lucide-react'
+import { TabHeading, TabEmptyFrame, TabActionRow } from './MachineTabParts'
 import { padX } from './machineTabs'
 import { EmptyState } from '../ui'
 import ComponentPill from './ComponentPill'
@@ -42,8 +42,19 @@ function LastRun({ log, onOpen }) {
   )
 }
 
-export default function MachinePlansTab({ plans, planLastLogs, loading, onConfirmPlan, onOpenLog }) {
+export default function MachinePlansTab({ plans, planLastLogs, loading, onConfirmPlan, onOpenLog, onNewPlan }) {
   const haptic = useHaptic()
+
+  // Tecnici e admin creano i piani dal telefono (v5.38): il tasto c'è
+  // solo se chi guarda può farlo.
+  const newPlanRow = onNewPlan && (
+    <TabActionRow
+      icon={CalendarClock}
+      label="Nuovo piano di manutenzione"
+      tone="#3ddc84"
+      onClick={() => { haptic.light(); onNewPlan() }}
+    />
+  )
 
   if (loading) {
     return (
@@ -55,13 +66,18 @@ export default function MachinePlansTab({ plans, planLastLogs, loading, onConfir
 
   if (plans.length === 0) {
     return (
-      <TabEmptyFrame>
-        <EmptyState
-          icon={<ShieldCheck size={44} style={{ margin: '0 auto' }} className="text-faint" />}
-          title="Nessuna manutenzione programmata"
-          subtitle="I piani periodici si creano dalla scheda macchinario lato ufficio."
-        />
-      </TabEmptyFrame>
+      <div>
+        <TabEmptyFrame>
+          <EmptyState
+            icon={<ShieldCheck size={44} style={{ margin: '0 auto' }} className="text-faint" />}
+            title="Nessuna manutenzione programmata"
+            subtitle={onNewPlan
+              ? "Ingrassaggi, controlli, sostituzioni periodiche: crea il piano e l'app ricorda quando tocca."
+              : 'I piani periodici li creano tecnici e admin.'}
+          />
+        </TabEmptyFrame>
+        {newPlanRow && <div style={{ marginTop: '6vw' }}>{newPlanRow}</div>}
+      </div>
     )
   }
 
@@ -146,6 +162,7 @@ export default function MachinePlansTab({ plans, planLastLogs, loading, onConfir
       ))}
 
       {ok.length > 0 && <div className="border-b" style={{ borderColor: 'var(--color-border-subtle)' }} />}
+      {newPlanRow}
     </div>
   )
 }

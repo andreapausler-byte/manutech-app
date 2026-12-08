@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { LogOut, Bell, Gift, ChevronRight } from 'lucide-react'
 import { useAuth } from '../../contexts/AuthContext'
 import { useToast } from '../../hooks/useToast'
@@ -142,7 +142,7 @@ function OperatorProfile({ onLogout, pushPermission, onRequestPush, onTestPush, 
   )
 }
 
-export default function OperatorApp({ initialReportId = null }) {
+export default function OperatorApp({ initialReportId = null, initialMachineId = null }) {
   const { user, logout } = useAuth()
   const toast = useToast()
   const { machines } = useMachines()
@@ -212,6 +212,19 @@ export default function OperatorApp({ initialReportId = null }) {
   }, [])
 
   const handleCloseDetail = useCallback(() => setDetailId(null), [])
+
+  // QR sulla macchina (v5.38): l'operatore che lo inquadra vuole segnalare
+  // un problema lì. Si apre la segnalazione con la macchina già scelta,
+  // appena l'elenco macchine è arrivato.
+  const openedMachineLinkRef = useRef(false)
+  useEffect(() => {
+    if (!initialMachineId || openedMachineLinkRef.current || machines.length === 0) return
+    openedMachineLinkRef.current = true
+    window.history.replaceState({}, '', '/')
+    const machine = machines.find(m => m.id === initialMachineId)
+    if (machine) voice.openManual({ machine_id: machine.id })
+    else toast.error('Macchina non trovata')
+  }, [initialMachineId, machines]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Screen priority: recording > review > detail > tab
   let screen

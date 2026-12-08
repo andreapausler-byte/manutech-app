@@ -31,17 +31,30 @@ import MachineLogsTab from './MachineLogsTab'
 import MachinePlansTab from './MachinePlansTab'
 import LogAttachmentsPicker from './LogAttachmentsPicker'
 import MaintenanceLogModal from './MaintenanceLogModal'
+import MachineFormScreen from './MachineFormScreen'
+import ComponentFormSheet from './ComponentFormSheet'
+import PlanFormSheet from './PlanFormSheet'
 import { useAuth } from '../../contexts/AuthContext'
 import { useToast } from '../../hooks/useToast'
 import { useHaptic } from '../../hooks/useHaptic'
 import { useMachineMedia } from '../../hooks/useMachineMedia'
 import { useMachineUpload } from '../../hooks/useMachineUpload'
 import {
-  ArrowLeft, Wrench, AlertTriangle, CheckCircle, Zap, Trash2,
+  ArrowLeft, Wrench, AlertTriangle, CheckCircle, Zap, Trash2, Pencil,
 } from 'lucide-react'
 
-export default function MobileMachineDetail({ machine, onBack, onViewReport, onQuickReport, onNewReport, onDelete }) {
+export default function MobileMachineDetail({ machine: initialMachine, onBack, onViewReport, onQuickReport, onNewReport, onDelete, onMachineChanged }) {
   const { user } = useAuth()
+
+  // La scheda si può correggere da qui (v5.38): la macchina mostrata è
+  // quella salvata per ultima, non quella con cui si è aperta la pagina.
+  const [machine, setMachine] = useState(initialMachine)
+  const [editingMachine, setEditingMachine] = useState(false)
+
+  // Fogli "nuovo/modifica pezzo" e "nuovo piano": `componentForm` è
+  // { component } per modificare o { parentId } per aggiungere.
+  const [componentForm, setComponentForm] = useState(null)
+  const [planForm, setPlanForm] = useState(null)
   const toast = useToast()
   const haptic = useHaptic()
 
@@ -317,6 +330,22 @@ export default function MobileMachineDetail({ machine, onBack, onViewReport, onQ
   // `create_maintenance_log` (migration 028) rifiuta gli altri ruoli, e un
   // tasto che porta a "permesso negato" è peggio di un tasto che non c'è.
   const canLogWork = user?.role === 'tecnico' || user?.role === 'admin'
+  // Stessa regola per l'anagrafica (migration 071): tecnici e admin
+  // aggiungono e correggono macchina, pezzi e piani. Eliminare resta admin.
+  const canEdit = canLogWork
+
+  const afterComponentSaved = async () => {
+    setComponentForm(null)
+    try { setComponents(await db.getMachineComponents(machine.id)) }
+    catch (e) { console.warn('[MobileMachineDetail] reload componenti fallito', e) }
+    // Rinominare un pezzo riscrive l'etichetta sui suoi file (062)
+    media.reload()
+  }
+
+  const afterPlanSaved = async () => {
+    setPlanForm(null)
+    await loadData()
+  }
 
   const openReport = (r) => onViewReport?.(r)
 
@@ -338,10 +367,20 @@ export default function MobileMachineDetail({ machine, onBack, onViewReport, onQ
           </button>
 
           <div className="flex-1 min-w-0">
-            <h1 className="text-2xl font-bold text-themed truncate leading-tight">{machine.name}</h1>
+            {/* Due righe e non una: con matita (e cestino, per l'admin) il nome
+                troncato a una riga diventava "Etichettatric…". */}
+            <h1 className="text-[22px] font-bold text-themed leading-tight" style={{
+              display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical',
+              overflow: 'hidden', overflowWrap: 'anywhere',
+            }}>{machine.name}</h1>
             {identity && (
               <p className="font-mono text-[10.5px] uppercase tracking-wider text-faint truncate" style={{ marginTop: 4 }}>
                 {identity}
+              </p>
+            )}
+            {machine.created_by_name && !machine.reviewed_at && (
+              <p className="font-mono text-[10.5px] uppercase tracking-wider truncate" style={{ marginTop: 3, color: '#f59e0b' }}>
+                Aggiunta da {machine.created_by_name} · da rivedere
               </p>
             )}
           </div>
@@ -361,6 +400,16 @@ export default function MobileMachineDetail({ machine, onBack, onViewReport, onQ
               </div>
             )
           })()}
+
+          {canEdit && (
+            <button
+              onClick={() => { haptic.light(); setEditingMachine(true) }}
+              aria-label="Modifica scheda"
+              className="w-[56px] h-[56px] rounded-2xl bg-surface-2 flex items-center justify-center shrink-0 active:bg-surface-3 transition-colors"
+            >
+              <Pencil size={22} className="text-muted" />
+            </button>
+          )}
 
           {onDelete && (
             <button
@@ -406,13 +455,18 @@ export default function MobileMachineDetail({ machine, onBack, onViewReport, onQ
               attachments={media.attachments}
               reports={reports}
               logs={logs}
+              plans={plans}
               canLogWork={canLogWork}
+              canEdit={canEdit}
               uploading={upload.busy}
               onCapture={(comp) => upload.capturePhoto(comp)}
               onUploadDoc={(category, comp) => upload.uploadDocument(category, comp)}
               onRegisterWork={(comp) => { setWorkTitle(''); setWorkNote(''); setWorkDuration(''); setWorkFiles([]); setWorkComponent(comp) }}
               onReport={(comp) => onNewReport?.(machine.name, comp.id)}
               onViewReport={openReport}
+              onAddComponent={(parentId) => setComponentForm({ parentId })}
+              onEditComponent={(comp) => setComponentForm({ component: comp })}
+              onNewPlan={(comp) => setPlanForm({ componentId: comp?.id || null })}
             />
           )}
 
@@ -461,6 +515,7 @@ export default function MobileMachineDetail({ machine, onBack, onViewReport, onQ
               loading={loading}
               onConfirmPlan={openConfirmPlan}
               onOpenLog={openLogDetail}
+              onNewPlan={canEdit ? () => setPlanForm({ componentId: null }) : null}
             />
           )}
         </div>
@@ -491,6 +546,43 @@ export default function MobileMachineDetail({ machine, onBack, onViewReport, onQ
           </button>
         </div>
       </div>
+
+      {/* ═══ FOGLI — Pezzo e piano (v5.38) ═══ */}
+      {componentForm && (
+        <ComponentFormSheet
+          machine={machine}
+          components={components}
+          component={componentForm.component || null}
+          parentId={componentForm.parentId || null}
+          onClose={() => setComponentForm(null)}
+          onSaved={afterComponentSaved}
+          onDeleted={afterComponentSaved}
+        />
+      )}
+      {planForm && (
+        <PlanFormSheet
+          machine={machine}
+          components={components}
+          componentId={planForm.componentId}
+          onClose={() => setPlanForm(null)}
+          onSaved={afterPlanSaved}
+        />
+      )}
+
+      {/* ═══ SCHERMATA — Modifica scheda ═══ */}
+      {editingMachine && (
+        <div className="fixed inset-0 z-[60] overflow-y-auto bg-base animate-fade-in">
+          <MachineFormScreen
+            machine={machine}
+            onBack={() => setEditingMachine(false)}
+            onSaved={(saved) => {
+              setEditingMachine(false)
+              setMachine(m => ({ ...m, ...saved }))
+              onMachineChanged?.(saved)
+            }}
+          />
+        </div>
+      )}
 
       {/* ═══ MODAL — Intervento registrato ═══ */}
       {openLog && (

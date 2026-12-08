@@ -8,17 +8,33 @@
  * Le foto promosse in galleria vivono in `machines.attachments` come
  * categoria `foto`: qui sono escluse, il loro posto è il tab Foto.
  *
- * Misure guanti: righe da 88px, tasto apri 56×56 staccato dalla riga.
+ * v5.38 — I file sono in ordine di urgenza davanti alla macchina: prima
+ * gli schemi elettrici, poi i manuali, poi il resto. Con più di tre file
+ * compaiono le chip per cartella ("Schemi elettrici · 4"): il disegno del
+ * quadro si apre in due tocchi anche quando la macchina ha trenta PDF.
+ *
+ * Misure guanti: righe da 88px, tasto apri 56×56 staccato dalla riga,
+ * chip da 56px.
  */
 
-import { useState } from 'react'
-import { FileText, Image as ImageIcon, Film, ExternalLink, Plus } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { FileText, Image as ImageIcon, Film, ExternalLink, Plus, Zap } from 'lucide-react'
 import { timeAgo } from '../../lib/constants'
 import { categoryLabel } from '../../lib/machineDocCategories'
 import { TabHeading, TabActionRow, TabEmptyFrame, CategorySheet } from './MachineTabParts'
 import { padX, padRow } from './machineTabs'
 import { EmptyState } from '../ui'
 import { useHaptic } from '../../hooks/useHaptic'
+
+// Prima quello che si cerca con la macchina ferma davanti.
+const CATEGORY_ORDER = [
+  'schema_elettrico', 'manuale_manutenzione', 'manuale_uso', 'scheda_tecnica',
+  'certificato', 'intervento_esterno', 'contratto_manutenzione',
+]
+const rank = (c) => {
+  const i = CATEGORY_ORDER.indexOf(c)
+  return i === -1 ? CATEGORY_ORDER.length : i
+}
 
 const TYPE_META = {
   pdf: { icon: FileText, color: '#ef4444' },
@@ -29,8 +45,22 @@ const TYPE_META = {
 export default function MachineDocsTab({ machine, attachments, onUpload, uploading }) {
   const haptic = useHaptic()
   const [picking, setPicking] = useState(false)
+  const [cat, setCat] = useState(null)
 
-  const documents = (attachments || machine.attachments || []).filter(a => a.category !== 'foto')
+  const allDocuments = useMemo(() => (attachments || machine.attachments || [])
+    .filter(a => a.category !== 'foto')
+    .map((a, i) => ({ a, i }))
+    .sort((x, y) => rank(x.a.category) - rank(y.a.category) || y.i - x.i)
+    .map(x => x.a), [attachments, machine.attachments])
+
+  const folders = useMemo(() => {
+    const counts = {}
+    for (const a of allDocuments) counts[a.category || 'altro'] = (counts[a.category || 'altro'] || 0) + 1
+    return Object.entries(counts).sort(([x], [y]) => rank(x) - rank(y))
+  }, [allDocuments])
+
+  const showChips = allDocuments.length > 3 && folders.length > 1
+  const documents = cat ? allDocuments.filter(a => (a.category || 'altro') === cat) : allDocuments
 
   const specs = [
     ['Reparto', machine.department],
@@ -38,6 +68,7 @@ export default function MachineDocsTab({ machine, attachments, onUpload, uploadi
     ['Modello', machine.model],
     ['Matricola', machine.serial_number],
     ['Anno', machine.year],
+    ['Dati di targa', machine.nameplate?.text],
   ].filter(([, value]) => value)
 
   return (
@@ -61,11 +92,36 @@ export default function MachineDocsTab({ machine, attachments, onUpload, uploadi
         </>
       ) : (
         <>
+          {showChips && (
+            <div className="flex gap-2 overflow-x-auto no-scrollbar" style={{ ...padX, paddingTop: '4vw' }}>
+              {[[null, allDocuments.length], ...folders].map(([id, n]) => {
+                const selected = cat === id
+                const electric = id === 'schema_elettrico'
+                return (
+                  <button key={id || 'all'} type="button" aria-pressed={selected}
+                    onClick={() => { haptic.light(); setCat(id) }}
+                    className="shrink-0 flex items-center gap-2 press-scale transition-colors"
+                    style={{
+                      minHeight: 56, padding: '0 16px', borderRadius: 16, fontSize: 15, fontWeight: 700,
+                      whiteSpace: 'nowrap',
+                      background: selected ? 'var(--color-primary)' : 'var(--color-surface-2)',
+                      color: selected ? '#fff' : (electric ? '#facc15' : 'var(--color-text-secondary)'),
+                    }}>
+                    {electric && <Zap size={18} />}
+                    {id ? categoryLabel(id) : 'Tutti'}
+                    <span className="font-mono text-[12px]" style={{ opacity: 0.75 }}>{n}</span>
+                  </button>
+                )
+              })}
+            </div>
+          )}
           <TabHeading>
-            {documents.length} file
+            {documents.length} file{cat ? ` · ${categoryLabel(cat)}` : ''}
           </TabHeading>
           {documents.map((a, i) => {
-            const meta = TYPE_META[a.type] || TYPE_META.pdf
+            const meta = a.category === 'schema_elettrico'
+              ? { icon: Zap, color: '#facc15' }
+              : (TYPE_META[a.type] || TYPE_META.pdf)
             const Icon = meta.icon
             return (
               <div
