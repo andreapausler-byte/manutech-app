@@ -26,8 +26,10 @@ export const MACHINE_DOC_CATEGORY_BY_ID = Object.fromEntries(
   MACHINE_DOC_CATEGORIES.map(c => [c.id, c])
 )
 
-// Le cartelle in cui si carica dal campo: tutte tranne le foto, che
-// hanno il loro tasto «Scatta» nella galleria.
+// Le cartelle documenti del foglio «Cosa carichi?» sul telefono: tutte
+// tranne le foto, che il foglio offre a parte come prima voce (galleria
+// del telefono, più foto insieme) e che hanno anche Scatta e Carica
+// nella galleria della scheda.
 export const FIELD_DOC_CATEGORIES = MACHINE_DOC_CATEGORIES.filter(c => c.id !== 'foto')
 
 export const categoryLabel = (id) => MACHINE_DOC_CATEGORY_BY_ID[id]?.label || id

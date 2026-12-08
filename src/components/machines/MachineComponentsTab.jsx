@@ -435,9 +435,12 @@ export default function MachineComponentsTab({
   canLogWork = false, canEdit = false, uploading = false,
   onCapture, onUploadDoc, onRegisterWork, onReport, onViewReport,
   onAddComponent, onEditComponent, onNewPlan,
+  // Il pezzo aperto lo tiene la scheda: quando c'è, la barra Carica /
+  // Registra in fondo si toglie e restano le azioni del pezzo.
+  openId = null, onOpenIdChange,
 }) {
   const haptic = useHaptic()
-  const [openId, setOpenId] = useState(null)
+  const setOpenId = (id) => onOpenIdChange?.(id)
 
   const files = useMemo(() => attachments || machine?.attachments || [], [attachments, machine?.attachments])
 

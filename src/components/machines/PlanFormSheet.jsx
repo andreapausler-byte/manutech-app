@@ -22,6 +22,7 @@ import { useAuth } from '../../contexts/AuthContext'
 import { useToast } from '../../hooks/useToast'
 import { useHaptic } from '../../hooks/useHaptic'
 import { FormSheet, Field, BigInput, BigTextarea, Chips, SaveButton } from './FieldFormParts'
+import { WHOLE_MACHINE, pieceOptions } from './pieceOptions'
 
 const FREQUENCIES = [
   { id: 7, label: 'Settimana' },
@@ -31,7 +32,6 @@ const FREQUENCIES = [
   { id: 180, label: 'Semestre' },
   { id: 365, label: 'Anno' },
 ]
-const WHOLE_MACHINE = '__machine__'
 const ME = 'me'
 const NOBODY = 'nobody'
 const ASSIGNEE_OPTIONS = [
@@ -52,18 +52,7 @@ export default function PlanFormSheet({ machine, components = [], componentId = 
   const [instructions, setInstructions] = useState('')
   const [saving, setSaving] = useState(false)
 
-  // I pezzi nell'ordine della scheda: ogni pezzo, poi quelli dentro.
-  const targetOptions = useMemo(() => {
-    const top = components.filter(c => !c.parent_id)
-    const out = [{ id: WHOLE_MACHINE, label: 'Tutta la macchina' }]
-    for (const g of top) {
-      out.push({ id: g.id, label: g.name })
-      for (const p of components.filter(c => c.parent_id === g.id)) {
-        out.push({ id: p.id, label: p.name, sub: g.name })
-      }
-    }
-    return out
-  }, [components])
+  const targetOptions = useMemo(() => pieceOptions(components), [components])
 
   const customValue = parseInt(customDays, 10)
   const days = customDays.trim() ? customValue : frequency

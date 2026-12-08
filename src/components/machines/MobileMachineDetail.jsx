@@ -9,12 +9,19 @@
  * v5.38 — quattro schede invece di sei: Documenti (con la scheda tecnica
  * e le foto), Pezzi, Segnalazioni (con lo storico degli interventi),
  * Manutenzione. Si apre su Documenti: chi arriva col QR cerca lo schema o
- * il manuale; per segnalare ci sono i due tasti grandi in fondo.
+ * il manuale.
  * Chi ha aggiunto la macchina e se è "da rivedere" qui non si vede: è
  * una cosa dell'admin, che la vede in console.
  *
+ * v5.39 — la scheda serve a completare la macchina, non a segnalare: i
+ * due tasti grandi in fondo sono Carica (foto, foto dal telefono,
+ * documenti) e Registra (un intervento, sulla macchina o su un pezzo).
+ * «Segnala un guasto» sta nel tab Segnalazioni e nella scheda del pezzo;
+ * la segnalazione rapida resta sul + delle altre schermate.
+ *
  * Layout: intestazione fissa → barra a schede fissa → contenuto che
- * scorre → barra azioni fissa (Rapido / Segnala).
+ * scorre → barra azioni fissa (Carica / Registra). Con un pezzo aperto la
+ * barra si toglie: il pezzo ha le sue quattro azioni in cima.
  *
  * Misure pensate per l'uso con i guanti: nessun bersaglio sotto 56px,
  * schede da 80px, righe da 76-96px, testo lista 18px, nessun link
@@ -28,7 +35,7 @@ import { timeAgo, isReportOpen, isTerminalStatus } from '../../lib/constants'
 import { getTrafficLight } from '../../lib/maintenanceStatus'
 import { hasPdfMedia, hasPhotoMedia } from '../../lib/logMedia'
 import { padX, DEFAULT_MACHINE_TAB } from './machineTabs'
-import { TabHeading } from './MachineTabParts'
+import { TabHeading, CategorySheet } from './MachineTabParts'
 import MachineGallery from './MachineGallery'
 import MachineTabBar from './MachineTabBar'
 import MachineReportsTab from './MachineReportsTab'
@@ -41,16 +48,17 @@ import MaintenanceLogModal from './MaintenanceLogModal'
 import MachineFormScreen from './MachineFormScreen'
 import ComponentFormSheet from './ComponentFormSheet'
 import PlanFormSheet from './PlanFormSheet'
+import WorkLogSheet from './WorkLogSheet'
 import { useAuth } from '../../contexts/AuthContext'
 import { useToast } from '../../hooks/useToast'
 import { useHaptic } from '../../hooks/useHaptic'
 import { useMachineMedia } from '../../hooks/useMachineMedia'
 import { useMachineUpload } from '../../hooks/useMachineUpload'
 import {
-  ArrowLeft, Wrench, AlertTriangle, CheckCircle, Zap, Trash2, Pencil,
+  ArrowLeft, Wrench, CheckCircle, Upload, Trash2, Pencil,
 } from 'lucide-react'
 
-export default function MobileMachineDetail({ machine: initialMachine, onBack, onViewReport, onQuickReport, onNewReport, onDelete, onMachineChanged }) {
+export default function MobileMachineDetail({ machine: initialMachine, onBack, onViewReport, onNewReport, onDelete, onMachineChanged }) {
   const { user } = useAuth()
 
   // La scheda si può correggere da qui (v5.38): la macchina mostrata è
@@ -89,14 +97,15 @@ export default function MobileMachineDetail({ machine: initialMachine, onBack, o
 
   const [assessment, setAssessment] = useState(null)
 
-  // Registrazione intervento su un pezzo: il foglio è qui e non dentro il
-  // tab perché deve poter sopravvivere al cambio scheda mentre si scrive.
-  const [workComponent, setWorkComponent] = useState(null)
-  const [workTitle, setWorkTitle] = useState('')
-  const [workNote, setWorkNote] = useState('')
-  const [workDuration, setWorkDuration] = useState('')
-  const [workFiles, setWorkFiles] = useState([])
-  const [savingWork, setSavingWork] = useState(false)
+  // Registra intervento: { componentId } — null dal tasto in fondo (il
+  // foglio chiede «Su»), l'id del pezzo dalla sua scheda. Il foglio è qui
+  // e non dentro il tab perché deve sopravvivere al cambio scheda.
+  const [work, setWork] = useState(null)
+  // Il foglio «Cosa carichi?» del tasto Carica.
+  const [adding, setAdding] = useState(false)
+  // Il pezzo aperto nel tab Pezzi: con un pezzo aperto la barra in fondo
+  // si toglie, e cambiando tab si torna all'elenco.
+  const [openPieceId, setOpenPieceId] = useState(null)
 
   // Un solo foglio alla volta è aperto: basta un flag per dire al tasto
   // di salvataggio che un allegato sta ancora salendo.
@@ -110,7 +119,7 @@ export default function MobileMachineDetail({ machine: initialMachine, onBack, o
   // poter contare le foto anche quando il tab Documenti non è aperto.
   const media = useMachineMedia(machine)
 
-  // Scatta e Carica documento scrivono negli attachments della macchina.
+  // Scatta, Carica foto e Carica documento scrivono negli attachments della macchina.
   // La lista fresca torna dalla RPC e la passiamo all'hook del feed, così
   // contatori e griglia si aggiornano senza rileggere la macchina.
   const upload = useMachineUpload(machine, media.applyAttachments)
@@ -156,7 +165,7 @@ export default function MobileMachineDetail({ machine: initialMachine, onBack, o
   // scheda precedente fa sembrare il contenuto tagliato.
   useEffect(() => { scrollRef.current?.scrollTo({ top: 0 }) }, [tab])
 
-  const goToTab = (id) => { haptic.light(); setTab(id) }
+  const goToTab = (id) => { haptic.light(); setOpenPieceId(null); setTab(id) }
 
   // Il log porta già le foto e i PDF allegati: qui si rinfrescano le due
   // viste che li leggono altrove — la galleria del tab Documenti e la biblioteca
@@ -306,37 +315,6 @@ export default function MobileMachineDetail({ machine: initialMachine, onBack, o
         : (plans.length > 0 ? '#22c55e' : null),
   }
 
-  // Registra un intervento sul pezzo. Stesso `maintenance_log` di sempre —
-  // resta un intervento della macchina — con in più il componente, così lo
-  // storico del pezzo si popola da solo (ADR-012).
-  const saveComponentWork = async () => {
-    if (!workComponent || !workTitle.trim()) return
-    setSavingWork(true)
-    try {
-      await db.createMaintenanceLog({
-        machine_id: machine.id,
-        component_id: workComponent.id,
-        type: 'straordinaria',
-        title: workTitle.trim(),
-        description: workNote.trim() || null,
-        performed_by: user?.id,
-        performed_by_name: user?.name,
-        duration_minutes: workDuration ? parseInt(workDuration) : null,
-        media: workFiles,
-        performed_at: new Date().toISOString(),
-        org_id: user?.org_id,
-      })
-      refreshAfterAttachments(workFiles)
-      haptic.success()
-      toast.success(`Intervento registrato su ${workComponent.name}`)
-      setWorkComponent(null); setWorkTitle(''); setWorkNote(''); setWorkDuration(''); setWorkFiles([])
-      await loadData()
-    } catch (e) {
-      toast.error('Errore: ' + (e.message || 'riprova'))
-    }
-    setSavingWork(false)
-  }
-
   // Registrare un intervento è riservato a tecnico e admin: la RPC
   // `create_maintenance_log` (migration 028) rifiuta gli altri ruoli, e un
   // tasto che porta a "permesso negato" è peggio di un tasto che non c'è.
@@ -357,6 +335,15 @@ export default function MobileMachineDetail({ machine: initialMachine, onBack, o
     setPlanForm(null)
     await loadData()
   }
+
+  const afterWorkSaved = async (files) => {
+    setWork(null)
+    refreshAfterAttachments(files)
+    await loadData()
+  }
+
+  const pieceOpen = tab === 'componenti' && components.some(c => c.id === openPieceId)
+  const showActions = canEdit && !pieceOpen
 
   const openReport = (r) => onViewReport?.(r)
 
@@ -437,7 +424,7 @@ export default function MobileMachineDetail({ machine: initialMachine, onBack, o
       <div
         ref={scrollRef}
         className="flex-1 overflow-y-auto overscroll-contain"
-        style={{ paddingBottom: 'calc(68px + 10vw)' }}
+        style={{ paddingBottom: showActions ? 'calc(68px + 10vw)' : '6vw' }}
       >
         <div
           role="tabpanel"
@@ -453,6 +440,7 @@ export default function MobileMachineDetail({ machine: initialMachine, onBack, o
               onOpenReport={openReport}
               onResolveReport={setResolveReport}
               onGoToPlans={() => setTab('manutenzioni')}
+              onNewReport={onNewReport ? () => onNewReport(machine.name) : null}
             />
           )}
           {tab === 'segnalazioni' && (
@@ -472,12 +460,14 @@ export default function MobileMachineDetail({ machine: initialMachine, onBack, o
               uploading={upload.busy}
               onCapture={(comp) => upload.capturePhoto(comp)}
               onUploadDoc={(category, comp) => upload.uploadDocument(category, comp)}
-              onRegisterWork={(comp) => { setWorkTitle(''); setWorkNote(''); setWorkDuration(''); setWorkFiles([]); setWorkComponent(comp) }}
+              onRegisterWork={(comp) => setWork({ componentId: comp.id })}
               onReport={(comp) => onNewReport?.(machine.name, comp.id)}
               onViewReport={openReport}
               onAddComponent={(parentId) => setComponentForm({ parentId })}
               onEditComponent={(comp) => setComponentForm({ component: comp })}
               onNewPlan={(comp) => setPlanForm({ componentId: comp?.id || null })}
+              openId={openPieceId}
+              onOpenIdChange={setOpenPieceId}
             />
           )}
 
@@ -487,8 +477,7 @@ export default function MobileMachineDetail({ machine: initialMachine, onBack, o
               <MachineDocsTab
                 machine={machine}
                 attachments={media.attachments}
-                onUpload={upload.uploadDocument}
-                uploading={upload.busy}
+                canUpload={showActions}
               />
               <TabHeading>
                 Foto e video{!media.loading && media.items.length ? ` · ${media.items.length}` : ''}
@@ -508,6 +497,7 @@ export default function MobileMachineDetail({ machine: initialMachine, onBack, o
                 machine={machine}
                 media={media}
                 onCapture={upload.capturePhoto}
+                onUploadPhotos={upload.uploadPhotos}
                 capturing={upload.busy}
                 onOpenReport={(reportId) => {
                   const target = reports.find(r => r.id === reportId)
@@ -531,31 +521,60 @@ export default function MobileMachineDetail({ machine: initialMachine, onBack, o
         </div>
       </div>
 
-      {/* ═══ AZIONI ═══ */}
-      <div className="fixed bottom-0 left-0 right-0 z-40 safe-area-bottom"
-        style={{
-          ...padX,
-          paddingTop: '3vw',
-          paddingBottom: 'calc(4vw + env(safe-area-inset-bottom, 0px))',
-          background: 'linear-gradient(to top, var(--color-bg) 60%, transparent)',
-        }}>
-        <div className="flex gap-[3.5vw]">
-          <button
-            onClick={() => { haptic.medium(); if (onQuickReport) onQuickReport(machine.name) }}
-            className="flex-1 h-[68px] rounded-xl text-xl font-bold text-white flex items-center justify-center gap-3 press-scale active:scale-[0.97] transition-all"
-            style={{ background: 'linear-gradient(135deg, #f59e0b 0%, #d97706 100%)', boxShadow: '0 6px 24px rgba(245,158,11,0.35)' }}
-          >
-            <Zap size={26} strokeWidth={2.5} /> Rapido
-          </button>
-          <button
-            onClick={() => { haptic.medium(); if (onNewReport) onNewReport(machine.name) }}
-            className="flex-1 h-[68px] rounded-xl text-xl font-bold text-white flex items-center justify-center gap-3 press-scale active:scale-[0.97] transition-all"
-            style={{ background: 'linear-gradient(135deg, #ef4444 0%, #dc2626 100%)', boxShadow: '0 6px 24px rgba(239,68,68,0.3)' }}
-          >
-            <AlertTriangle size={26} strokeWidth={2.5} /> Segnala
-          </button>
+      {/* ═══ AZIONI — completare la macchina ═══ */}
+      {showActions && (
+        <div className="fixed bottom-0 left-0 right-0 z-40 safe-area-bottom"
+          style={{
+            ...padX,
+            paddingTop: '3vw',
+            paddingBottom: 'calc(4vw + env(safe-area-inset-bottom, 0px))',
+            background: 'linear-gradient(to top, var(--color-bg) 60%, transparent)',
+          }}>
+          <div className="flex gap-[3.5vw]">
+            <button
+              onClick={() => { haptic.medium(); setAdding(true) }}
+              disabled={upload.busy}
+              className="flex-1 h-[68px] rounded-xl text-xl font-bold text-white flex items-center justify-center gap-3 press-scale active:scale-[0.97] transition-all"
+              style={{
+                background: 'linear-gradient(135deg, #7c3aed 0%, #4f46e5 100%)',
+                boxShadow: '0 6px 24px rgba(124,58,237,0.35)',
+                opacity: upload.busy ? 0.7 : 1,
+              }}
+            >
+              {upload.busy
+                ? <><span className="w-6 h-6 border-2 border-white/30 border-t-white rounded-full animate-spin" /> Carico…</>
+                : <><Upload size={26} strokeWidth={2.5} /> Carica</>}
+            </button>
+            {canLogWork && (
+              <button
+                onClick={() => { haptic.medium(); setWork({ componentId: null }) }}
+                className="flex-1 h-[68px] rounded-xl text-xl font-bold text-white flex items-center justify-center gap-3 press-scale active:scale-[0.97] transition-all"
+                style={{ background: 'linear-gradient(135deg, #22c55e 0%, #16a34a 100%)', boxShadow: '0 6px 24px rgba(34,197,94,0.3)' }}
+              >
+                <Wrench size={26} strokeWidth={2.5} /> Registra
+              </button>
+            )}
+          </div>
         </div>
-      </div>
+      )}
+
+      {adding && (
+        <CategorySheet
+          onCapture={() => { setAdding(false); upload.capturePhoto() }}
+          onPick={(category) => { setAdding(false); upload.uploadDocument(category) }}
+          onClose={() => setAdding(false)}
+        />
+      )}
+
+      {work && (
+        <WorkLogSheet
+          machine={machine}
+          components={components}
+          componentId={work.componentId}
+          onClose={() => setWork(null)}
+          onSaved={afterWorkSaved}
+        />
+      )}
 
       {/* ═══ FOGLI — Pezzo e piano (v5.38) ═══ */}
       {componentForm && (
@@ -651,67 +670,6 @@ export default function MobileMachineDetail({ machine: initialMachine, onBack, o
                   : <><CheckCircle size={20} /> Conferma</>}
               </button>
               <button onClick={() => setConfirmPlan(null)}
-                className="w-[25vw] h-[68px] rounded-2xl text-lg font-bold bg-surface-2 text-muted press-scale">Annulla</button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ═══ MODAL — Intervento sul pezzo ═══ */}
-      {workComponent && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center" onClick={() => setWorkComponent(null)} role="dialog" aria-modal="true" aria-labelledby="work-component-title">
-          <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" aria-hidden="true" />
-          {/* Spaziature inline: il reset globale in styles/index.css annulla
-              p-* e mb-* (debito tecnico noto), e senza queste il foglio
-              tocca i bordi dello schermo. */}
-          <div className="relative w-full max-w-lg bg-surface-1 border-t border-token rounded-t-3xl animate-slide-up safe-area-bottom"
-            style={{ maxHeight: '80vh', overflowY: 'auto', WebkitOverflowScrolling: 'touch', padding: '5vw 5vw 8vw' }}
-            onClick={e => e.stopPropagation()}>
-            <div className="w-10 h-1 bg-surface-3 rounded-full mx-auto" style={{ marginBottom: '4vw' }} />
-            <div className="flex items-center gap-3" style={{ marginBottom: '4vw' }}>
-              <div className="w-12 h-12 rounded-xl flex items-center justify-center" style={{ background: 'rgba(34,211,238,0.15)' }}>
-                <Wrench size={24} style={{ color: '#22d3ee' }} />
-              </div>
-              <div className="flex-1 min-w-0">
-                <h3 id="work-component-title" className="text-lg font-bold text-themed">Registra intervento</h3>
-                <p className="text-sm text-faint truncate">{workComponent.name}</p>
-              </div>
-            </div>
-            <div className="flex flex-col gap-[3vw]" style={{ marginBottom: '4vw' }}>
-              <div>
-                <label className="block text-sm text-muted font-semibold" style={{ marginBottom: '1.5vw' }}>Cosa hai fatto *</label>
-                <input value={workTitle} onChange={e => setWorkTitle(e.target.value)}
-                  placeholder="Es. Sostituita tenuta meccanica"
-                  className="w-full input-field rounded-2xl text-base" style={{ padding: '3vw 16px' }} />
-              </div>
-              <div>
-                <label className="block text-sm text-muted font-semibold" style={{ marginBottom: '1.5vw' }}>Note (opzionale)</label>
-                <textarea value={workNote} onChange={e => setWorkNote(e.target.value)}
-                  placeholder="Ricambi usati, cosa controllare la prossima volta…"
-                  className="w-full input-field rounded-2xl text-base resize-none" rows={3} style={{ padding: '3vw 16px' }} />
-              </div>
-              <div>
-                <label className="block text-sm text-muted font-semibold" style={{ marginBottom: '1.5vw' }}>Durata (minuti)</label>
-                <input type="number" inputMode="numeric" value={workDuration} onChange={e => setWorkDuration(e.target.value)}
-                  placeholder="30" className="w-full input-field rounded-2xl text-base" style={{ padding: '3vw 16px' }} />
-              </div>
-              <div>
-                <label className="block text-sm text-muted font-semibold" style={{ marginBottom: '1.5vw' }}>Foto e documenti (opzionale)</label>
-                <LogAttachmentsPicker mobile machineId={machine.id} media={workFiles}
-                  onChange={setWorkFiles} onBusyChange={setAttaching} />
-              </div>
-            </div>
-            <p className="text-[13px] text-faint leading-relaxed" style={{ marginBottom: '4vw' }}>
-              Finisce nel registro interventi del macchinario, con il pezzo indicato.
-            </p>
-            <div className="flex gap-[3vw]">
-              <button onClick={saveComponentWork} disabled={savingWork || attaching || !workTitle.trim()}
-                className="flex-1 h-[68px] rounded-2xl text-lg font-bold text-white flex items-center justify-center gap-2 press-scale transition-all disabled:opacity-50"
-                style={{ background: '#22c55e', boxShadow: '0 4px 16px rgba(34,197,94,0.3)' }}>
-                {savingWork ? <div className="w-6 h-6 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                  : <><CheckCircle size={20} /> Registra</>}
-              </button>
-              <button onClick={() => setWorkComponent(null)}
                 className="w-[25vw] h-[68px] rounded-2xl text-lg font-bold bg-surface-2 text-muted press-scale">Annulla</button>
             </div>
           </div>

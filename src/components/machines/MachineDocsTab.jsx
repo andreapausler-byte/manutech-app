@@ -16,15 +16,19 @@
  * compaiono le chip per cartella ("Schemi elettrici · 4"): il disegno del
  * quadro si apre in due tocchi anche quando la macchina ha trenta PDF.
  *
+ * Si carica dal tasto Carica in fondo alla scheda, che c'è in ogni tab:
+ * una riga «Carica documento» qui sotto ne era il doppione a un dito di
+ * distanza.
+ *
  * Misure guanti: righe da 88px, tasto apri 56×56 staccato dalla riga,
  * chip da 56px.
  */
 
 import { useMemo, useState } from 'react'
-import { FileText, Image as ImageIcon, Film, ExternalLink, Plus, Zap } from 'lucide-react'
+import { FileText, Image as ImageIcon, Film, ExternalLink, Zap } from 'lucide-react'
 import { timeAgo } from '../../lib/constants'
 import { categoryLabel } from '../../lib/machineDocCategories'
-import { TabHeading, TabActionRow, TabEmptyFrame, CategorySheet } from './MachineTabParts'
+import { TabHeading, TabEmptyFrame } from './MachineTabParts'
 import { padX, padRow } from './machineTabs'
 import { EmptyState } from '../ui'
 import { useHaptic } from '../../hooks/useHaptic'
@@ -45,9 +49,8 @@ const TYPE_META = {
   video: { icon: Film, color: '#3ddc84' },
 }
 
-export default function MachineDocsTab({ machine, attachments, onUpload, uploading }) {
+export default function MachineDocsTab({ machine, attachments, canUpload = false }) {
   const haptic = useHaptic()
-  const [picking, setPicking] = useState(false)
   const [cat, setCat] = useState(null)
 
   const allDocuments = useMemo(() => (attachments || machine.attachments || [])
@@ -82,16 +85,11 @@ export default function MachineDocsTab({ machine, attachments, onUpload, uploadi
             <EmptyState
               icon={<FileText size={44} style={{ margin: '0 auto' }} className="text-faint" />}
               title="Nessun documento"
-              subtitle="Manuale, schemi, dichiarazione CE: quello che serve avere in mano davanti alla macchina."
+              subtitle={canUpload
+                ? 'Manuale, schemi, dichiarazione CE: caricali col tasto Carica qui sotto.'
+                : 'Manuale, schemi, dichiarazione CE: quello che serve avere in mano davanti alla macchina.'}
             />
           </TabEmptyFrame>
-          {onUpload && (
-            <TabActionRow
-              icon={Plus}
-              label={uploading ? 'Carico…' : 'Carica documento'}
-              onClick={() => { haptic.light(); setPicking(true) }}
-            />
-          )}
         </>
       ) : (
         <>
@@ -174,21 +172,7 @@ export default function MachineDocsTab({ machine, attachments, onUpload, uploadi
             )
           })}
           <div className="border-b" style={{ borderColor: 'var(--color-border-subtle)' }} />
-          {onUpload && (
-            <TabActionRow
-              icon={Plus}
-              label={uploading ? 'Carico…' : 'Carica documento'}
-              onClick={() => { haptic.light(); setPicking(true) }}
-            />
-          )}
         </>
-      )}
-
-      {picking && (
-        <CategorySheet
-          onPick={(category) => { setPicking(false); onUpload(category) }}
-          onClose={() => setPicking(false)}
-        />
       )}
 
       {(specs.length > 0 || machine.nameplate?.photo_url) && (
@@ -234,9 +218,3 @@ export default function MachineDocsTab({ machine, attachments, onUpload, uploadi
     </div>
   )
 }
-
-
-// ── CategorySheet ────────────────────────────────────────
-//
-// In che cartella va il file lo sa solo chi lo carica. Righe da 68px:
-// si sceglie con i guanti, senza mirare.

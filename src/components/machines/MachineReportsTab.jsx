@@ -1,7 +1,7 @@
 /**
  * MachineReportsTab — Le segnalazioni della macchina
  *
- * Il tab d'apertura: cosa non va adesso. In cima la striscia di stato
+ * Cosa non va adesso. In cima la striscia di stato
  * (manutenzioni scadute · segnalazioni aperte per gravità), poi le righe,
  * poi le concluse ripiegate in fondo — ognuna con causa e azione, perché
  * davanti alla macchina la domanda è "com'è stato risolto l'ultima volta?".
@@ -24,7 +24,7 @@ import { useHaptic } from '../../hooks/useHaptic'
 const PAGE = 5
 
 export default function MachineReportsTab({
-  reports, resolved, urgentCount, onOpenReport, onResolveReport, onGoToPlans,
+  reports, resolved, urgentCount, onOpenReport, onResolveReport, onGoToPlans, onNewReport,
 }) {
   const haptic = useHaptic()
   const [limit, setLimit] = useState(PAGE)
@@ -101,7 +101,7 @@ export default function MachineReportsTab({
           <EmptyState
             icon={<ClipboardList size={44} style={{ margin: "0 auto" }} className="text-faint" />}
             title="Nessuna segnalazione"
-            subtitle="Quando qualcosa non va, usa Rapido o Segnala qui sotto."
+            subtitle={onNewReport ? 'Quando qualcosa non va, segnalalo da qui.' : undefined}
           />
         </TabEmptyFrame>
       )}
@@ -159,6 +159,18 @@ export default function MachineReportsTab({
         <TabActionRow
           label={`Altre ${rest} segnalazion${rest === 1 ? 'e' : 'i'}`}
           onClick={() => { haptic.light(); setLimit(l => l + PAGE) }}
+        />
+      )}
+
+      {/* Segnalare sta qui e non più nella barra in fondo: la scheda
+          macchina serve a completare la macchina (v5.39). Per la
+          segnalazione rapida c'è il + delle altre schermate. */}
+      {onNewReport && (
+        <TabActionRow
+          icon={AlertTriangle}
+          tone="#f59e0b"
+          label="Segnala un guasto"
+          onClick={() => { haptic.medium(); onNewReport() }}
         />
       )}
 
