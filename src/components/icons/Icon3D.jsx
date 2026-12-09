@@ -7,10 +7,10 @@
  *
  * Si usano dove c'è spazio e il disegno si vede: tasti grandi (azioni di un
  * pezzo), righe del foglio «Cosa carichi?» e righe dei documenti, dove la
- * cartella si riconosce prima di leggere il nome. In console (v5.45): le
- * cartelle della Documentazione e la riga «cosa manca» delle schede. La
- * macchina senza foto, dalla v5.46, è un disegno tecnico del suo tipo
- * (MachineKindIcon), più sobrio. Nelle barre e nei tasti
+ * cartella si riconosce prima di leggere il nome. Solo sul telefono: in
+ * console, dalla v5.47, cartelle e «cosa manca» sono icone vettoriali in
+ * riquadri colorati (pages/admin/machines/FolderGlyph) e la macchina senza
+ * foto è un disegno tecnico (MachineKindIcon). Nelle barre e nei tasti
  * piccoli restano le icone piene (Pictograms), che seguono il colore.
  *
  * I componenti qui sotto hanno la firma delle icone Lucide (size,

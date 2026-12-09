@@ -7,9 +7,10 @@
  * dell'elenco e la scheda in console: una voce spenta è un lavoro da
  * fare, e un clic porta dove si fa.
  *
- * `icon` è il nome di un'icona 3D (components/icons/Icon3D),
+ * `short` è il nome breve per la riga «Mancano: …» della card,
  * `folder` la cartella documenti dove si carica quello che manca
- * (null = si completa da «Modifica»).
+ * (null = si completa da «Modifica»). Le icone le sceglie la console
+ * (pages/admin/machines/CompletenessRow).
  */
 
 const hasFile = (attachments, categories) =>
@@ -17,23 +18,23 @@ const hasFile = (attachments, categories) =>
 
 export const COMPLETENESS_ITEMS = [
   {
-    id: 'foto', label: 'Foto', icon: 'gallery', folder: 'foto',
+    id: 'foto', label: 'Foto', short: 'Foto', folder: 'foto',
     check: m => !!m.photo_url || (m.attachments || []).some(a => a.category === 'foto' || (!a.category && a.type === 'image')),
   },
   {
-    id: 'targa', label: 'Dati di targa', icon: 'nameplate', folder: null,
+    id: 'targa', label: 'Dati di targa', short: 'Targa', folder: null,
     check: m => !!(m.nameplate?.text || m.nameplate?.photo_url || (m.serial_number || '').trim()),
   },
   {
-    id: 'manuale', label: 'Manuale', icon: 'manual', folder: 'manuale_uso',
+    id: 'manuale', label: 'Manuale', short: 'Manuale', folder: 'manuale_uso',
     check: m => hasFile(m.attachments, ['manuale_uso', 'manuale_manutenzione']),
   },
   {
-    id: 'schema', label: 'Schema elettrico', icon: 'electrical', folder: 'schema_elettrico',
+    id: 'schema', label: 'Schema elettrico', short: 'Schema', folder: 'schema_elettrico',
     check: m => hasFile(m.attachments, ['schema_elettrico']),
   },
   {
-    id: 'ce', label: 'Certificato CE', icon: 'certificate', folder: 'certificato',
+    id: 'ce', label: 'Certificato CE', short: 'CE', folder: 'certificato',
     check: m => hasFile(m.attachments, ['certificato']),
   },
 ]
