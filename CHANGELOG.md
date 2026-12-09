@@ -6,6 +6,22 @@ Il formato segue [Keep a Changelog](https://keepachangelog.com/it/1.1.0/) e il v
 
 ---
 
+## [Unreleased] — v5.49 — Interventi registrati: solo cose della propria organizzazione
+
+**Migration 074** (`docs/MIGRATION-074.md`). Nessuna modifica all'app né alle Edge Function.
+
+### Security
+- **Un intervento registrato può nominare solo macchina, piano, pezzo e segnalazione della propria organizzazione**, e piano, pezzo e segnalazione devono essere di quella macchina. Prima la RPC `create_maintenance_log` accettava riferimenti di chiunque, e la policy di insert controllava solo l'organizzazione della riga. Con l'iscrizione aperta, l'admin di un'altra organizzazione poteva registrare un intervento su un nostro piano: noi non lo vedevamo, ma le scadenze (065, 072) lo contavano e il piano usciva dagli scaduti.
+- **L'insert diretto su `maintenance_logs` (il ripiego dell'app quando la RPC non risponde) segue le regole della RPC**: solo admin e tecnico. Prima la policy lo permetteva a qualunque ruolo.
+- La RPC risponde con un messaggio per ogni caso: «Macchinario non trovato», «Piano non trovato su questo macchinario», «Componente non trovato su questo macchinario», «Segnalazione non trovata su questo macchinario».
+
+### Note tecniche
+- `maintenance_log_refs_ok(machine, plan, component, report, same_machine)`: `SECURITY DEFINER`, guarda solo la propria organizzazione (`get_my_org_id`), eseguibile solo da `authenticated`. Una segnalazione vecchia senza `machine_id` vale per nome, come nella scheda macchina.
+- `mlogs_update` non chiede la stessa macchina, ma solo la stessa organizzazione: una nota su un intervento vecchio resta possibile anche se la segnalazione è stata spostata o la macchina rinominata. Sono i 2 interventi del 6/3/2026 fuori regola su 126; restano come sono.
+- Provata su Postgres 16 locale con due organizzazioni (22 casi, rollback e riapplicazione): i dettagli sono in `docs/MIGRATION-074.md`.
+
+---
+
 ## [Unreleased] — v5.48 — Claude registra gli interventi eseguiti (MCP `log_maintenance`)
 
 Nessuna migration. Cambia solo la Edge Function `mcp`: va pubblicata (il merge su `master` la pubblica da solo, workflow *Deploy Supabase Edge Functions*).
