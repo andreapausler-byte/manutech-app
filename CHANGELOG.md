@@ -6,6 +6,36 @@ Il formato segue [Keep a Changelog](https://keepachangelog.com/it/1.1.0/) e il v
 
 ---
 
+## [Unreleased] — v5.45 — Macchinari in console: file che non si perdono, schede che dicono cosa manca
+
+Migration 073 (`docs/MIGRATION-073.md`). Senza la 073 la console funziona lo stesso (ripiego che rilegge la scheda prima di scrivere), ma due modifiche nello stesso istante possono ancora pestarsi.
+
+### Fixed
+- **Trascinando più file insieme se ne salvava uno solo.** Ora la console li carica uno dopo l'altro, con la barra «Carico 2 di 5 · nome file», e alla fine dice quanti sono entrati e quali no.
+- **La console poteva cancellare i file caricati dal telefono.** Stella, sposta, rinomina ed elimina riscrivevano tutta la lista dei file della macchina con la copia che la console aveva in memoria: un file caricato nel frattempo da un tecnico spariva. Ora ogni modifica tocca un file solo, sul database (`update_machine_attachment`, `remove_machine_attachment`), e due caricamenti insieme non si cancellano a vicenda (`add_machine_attachment` blocca la riga).
+- **Le foto caricate dal computer non venivano compresse** (32 immagini sopra i 3 MB in produzione): ora passano dallo stesso compressore del telefono.
+- **File invisibili.** I due file della «Soffiante Keaser» con cartella `pdf` (creati dal vecchio tasto PDF del modulo) non comparivano in nessuna cartella: ora finiscono in «Senza cartella», con un avviso giallo, e da lì si spostano.
+- Il modulo macchina non crea più file con cartelle inventate (`pdf`, `video`): i file si caricano solo dalla scheda.
+- Le segnalazioni della macchina si contano per macchina e non per nome: una macchina rinominata non perde più i suoi ticket.
+- «Elimina» su un file toglie il file dalla scheda e non dallo storage: lo stesso file può stare anche in un ticket, in chat o in un intervento.
+
+### Changed
+- **Card macchina**: tutta cliccabile, foto grande (o la macchina 3D con «Senza foto»), stato leggibile anche sopra la foto («Operativa» o «2 segnalazioni · 1 critica»), costruttore e modello (o «da completare») e la riga **cosa manca**: foto, targa, manuale, schema elettrico, CE, accese se ci sono e spente se mancano. Un clic su un'icona spenta apre la cartella giusta (o il modulo, per la targa).
+- **Barra in alto**: ricerca per macchina o reparto con la X per svuotarla, Mappa (solo se lo stabilimento ha la planimetria), Aree, Nuova macchina. Tolti i tasti Filtri e Ordina, che non facevano niente. Nel sottotitolo: «N schede da completare».
+- **Nuova macchina**: dopo «Crea» si apre subito la scheda sulla Documentazione.
+- **Documentazione**: cartelle con le icone 3D (spente se vuote, con «+ Carica»); si trascina sulla cartella giusta o in mezzo, e allora chiede «Dove li metto?» (le sole immagini vanno in Galleria Foto da sole); «Carica» accetta più file; ogni file si rinomina (matita) e si sposta («Sposta in»); «Vedi tutti» sotto i recenti.
+- **Scheda macchina**: blocco «Scheda completa» sotto la foto; tab «Manutenzione» e «Interventi» (prima «Piani Manutenzione» e «Registro Interventi», che andavano a capo); tolto il badge «Live» finto; spaziature sistemate in tutti i tab (prima i margini non c'erano, vedi Debito tecnico).
+
+### Note tecniche
+- Migration 073: `update_machine_attachment(machine_id, url, changes)` (solo `is_favorite`, `category` fra le 8 cartelle, `name` 1–200 caratteri), `remove_machine_attachment(machine_id, url)` (idempotente), `add_machine_attachment` con `FOR UPDATE`. Tecnici e admin della stessa org. Provata su Postgres 16 locale: modifiche, errori, operatore e altra org rifiutati, modifica e caricamento concorrenti (sopravvivono entrambi), rollback e riapplicazione.
+- `src/lib/db/media.js`: `updateMachineAttachment`, `removeMachineAttachment`, con demo mode e ripiego senza 073 (`PGRST202`).
+- `AdminMachines.jsx`: `uploadFilesToMachine(files, category, component)` in coda (`uploadQueue`), unica strada per i caricamenti dalla console; tolti `attachments` dal form e `db.updateMachine` sui file.
+- `src/lib/machineCompleteness.js` + `machines/CompletenessRow.jsx`: le 5 voci della scheda completa, usate dalla card e dalla scheda.
+- Icone `machine.webp` e `nameplate.webp` (`Machine3D`, `Nameplate3D`) generate con Higgsfield nello stile delle altre icone 3D, sfondo tolto, 256 px.
+- `MachineDetailSheet`, `MachineDocumentationTab`, `MachineComponentsTab`: le utility di spaziatura hanno il suffisso `!` di Tailwind v4 (`p-5!`), che batte il reset di `index.css`; il resto inline.
+
+---
+
 ## [Unreleased] — v5.44 — Scadenze contate sul calendario
 
 Migration 072 (`docs/MIGRATION-072.md`).
