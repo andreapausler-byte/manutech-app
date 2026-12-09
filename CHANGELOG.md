@@ -6,6 +6,23 @@ Il formato segue [Keep a Changelog](https://keepachangelog.com/it/1.1.0/) e il v
 
 ---
 
+## [Unreleased] — v5.47 — Icone della console: tasti chiari
+
+Nessuna migration.
+
+### Changed
+- **«Cosa manca» nella card della macchina sono cinque tasti, non cinque figurine.** Ogni voce (Foto, Targa, Manuale, Schema, CE) è un'icona a linee in un riquadro: verde pieno con la spunta se c'è, ambra tratteggiato con il «+» se manca. Accanto c'è il conto (2/5) e sotto la riga «Mancano: Foto · Schema · CE», così si legge senza passare il mouse. Il clic porta nella cartella giusta, o su «Modifica» per la targa.
+- **Nella scheda, «Scheda completa» è una lista con barra di avanzamento**: per ogni voce il nome intero e, se manca, «Aggiungi ›» (o «Compila ›» per la targa), che apre la cartella o il modulo.
+- **Cartelle dei documenti, «Dove li metto?», albero e trascinamento usano la stessa icona per cartella**, a linee e con un colore suo: Galleria blu, Schede tecniche ocra, Schemi elettrici giallo (fulmine), Istruzioni verde, Manutenzione arancio (chiave), Ditta esterna viola, Contratti rosa, Certificati verde acqua, «Senza cartella» ambra con il triangolo. Una cartella vuota è grigia e ha il tasto «+ Carica».
+- Le icone 3D (v5.42) restano solo sul telefono, dove sono tasti grandi da toccare coi guanti. In console, accanto alle icone di lucide della barra laterale, erano troppo giocose e a 26-30 px si leggevano male.
+
+### Note tecniche
+- `src/pages/admin/machines/folderLook.js`: `FOLDER_LOOK` (icona e colore per cartella) e `UNFILED`, una sola fonte per tutta la console.
+- `src/pages/admin/machines/FolderGlyph.jsx`: `FolderGlyph` (cartella) e `GlyphTile` (icona lucide in un riquadro colorato; `muted` grigio, `dashed` per ciò che manca, `plain` senza riquadro per l'albero).
+- `CompletenessRow` ha due varianti: `row` (card) e `list` (scheda). `lib/machineCompleteness.js` non sceglie più l'icona: dà `short`, il nome breve della riga «Mancano».
+
+---
+
 ## [Unreleased] — v5.46 — Macchine senza foto: il disegno del loro tipo
 
 Nessuna migration.

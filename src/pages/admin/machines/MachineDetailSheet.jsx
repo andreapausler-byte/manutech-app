@@ -20,7 +20,7 @@ import ComponentPill from '../../../components/machines/ComponentPill'
 import LogAttachmentsList from '../../../components/machines/LogAttachmentsList'
 import { getLogRecord } from '../../../lib/maintenanceLog'
 import { planDaysLeft, dueLabel } from '../../../lib/maintenanceStatus'
-import { CategoryIcon3D } from '../../../components/icons/Icon3D'
+import FolderGlyph from './FolderGlyph'
 import MachineKindIcon from '../../../components/icons/MachineKindIcon'
 import { machineCover } from '../../../lib/machineVisual'
 import { MACHINE_DOC_CATEGORIES } from '../../../lib/machineDocCategories'
@@ -468,14 +468,10 @@ const GOLD = '#e0a82e'
 // che usa il tab Documentazione.
 const UNFILED = '__senza_cartella'
 
-// Icona della cartella nel tree: la stessa figura 3D delle cartelle
-// (v5.45), spenta quando la cartella è vuota.
+// Icona della cartella nel tree: la stessa delle cartelle della
+// Documentazione (folderLook), grigia quando la cartella è vuota.
 function TreeIcon({ category, empty }) {
-  return (
-    <span className="shrink-0 inline-flex" style={{ lineHeight: 0, ...(empty ? { filter: 'grayscale(1)', opacity: 0.4 } : null) }}>
-      <CategoryIcon3D category={category} size={18} fallback={<FolderOpen size={14} className="text-amber-400" />} />
-    </span>
-  )
+  return <FolderGlyph category={category} size={14} plain muted={empty} />
 }
 
 function DocsLeftTree({ attachments, fieldMediaCount = 0, detailTab, docsFolder, docsTypeFilter, onSelectFolder, onSelectFilter }) {
@@ -814,12 +810,9 @@ export default function MachineDetailSheet({
               )}
             </div>
 
-            {/* Cosa manca: un clic su un'icona spenta porta dove si completa */}
-            <div className="rounded-2xl border border-token bg-surface-2/50" style={{ padding: '10px 10px 8px' }}>
-              <p className="text-[10px] text-faint uppercase tracking-wider font-semibold" style={{ marginBottom: 6, paddingLeft: 2 }}>Scheda completa</p>
-              <CompletenessRow machine={sel} size={30} compact
-                onItemClick={(item) => (item.folder ? handleDocsFolder(item.folder) : onEdit(sel))} />
-            </div>
+            {/* Cosa manca: un clic su una voce porta dove si completa */}
+            <CompletenessRow machine={sel} variant="list"
+              onItemClick={(item) => (item.folder ? handleDocsFolder(item.folder) : onEdit(sel))} />
 
             {/* STATO SALUTE — 2 mini circular charts */}
             <div className="flex flex-col gap-2">

@@ -683,7 +683,7 @@ export default function AdminMachines({ onOpenAssistant, initialMachineId }) {
               {m.department && <span style={{ color: 'var(--color-text-faint)' }}> · {m.department}</span>}
             </p>
           </div>
-          <CompletenessRow machine={m} size={26}
+          <CompletenessRow machine={m} size={30}
             onItemClick={(item) => (item.folder ? openDetail(m, 'docs', item.folder) : openEdit(m))} />
         </div>
 

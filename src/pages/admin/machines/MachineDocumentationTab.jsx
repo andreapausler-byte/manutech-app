@@ -12,7 +12,8 @@ import { timeAgo, formatDate } from '../../../lib/constants'
 import { galleryFileName } from '../../../lib/mediaFile'
 import { MACHINE_DOC_CATEGORIES } from '../../../lib/machineDocCategories'
 import MediaLightbox from '../../../components/media/MediaLightbox'
-import { CategoryIcon3D, Upload3D } from '../../../components/icons/Icon3D'
+import FolderGlyph, { GlyphTile } from './FolderGlyph'
+import { FOLDER_LOOK, UNFILED } from './folderLook'
 
 // Font Barlow Condensed per i titoli display (squadrati, industriali)
 const F_DISPLAY = "'Barlow Condensed', system-ui, sans-serif"
@@ -27,27 +28,22 @@ const COMPONENT_CYAN = '#22d3ee'
 // Aspetto delle cartelle: id, label e desc vengono da
 // `lib/machineDocCategories`, che è la stessa lista che il mobile usa
 // per caricare dal campo e che la RPC add_machine_attachment valida
-// lato server. Qui restano solo icona, colori e campo istruzioni.
-const CATEGORY_LOOK = {
-  foto: { icon: ImageIcon, frontColor: '#5b8eff', backColor: '#3b6ad9' },
-  scheda_tecnica: { icon: FileText, frontColor: '#e0a82e', backColor: '#b58220' },
-  schema_elettrico: { icon: Zap, frontColor: '#facc15', backColor: '#b8930b' },
-  manuale_uso: { icon: BookOpen, frontColor: '#3ddc84', backColor: '#2aa564',
-    instructionsField: 'usage_instructions', instructionsPlaceholder: "Aggiungi istruzioni d'uso..." },
-  manuale_manutenzione: { icon: Wrench, frontColor: '#ff8a3d', backColor: '#cc5e1d',
-    instructionsField: 'maintenance_instructions', instructionsPlaceholder: 'Aggiungi istruzioni di manutenzione...' },
-  intervento_esterno: { icon: Building, frontColor: '#8b6ff5', backColor: '#6a52c4' },
-  contratto_manutenzione: { icon: FileSignature, frontColor: '#e85d75', backColor: '#a73a4d' },
-  certificato: { icon: ShieldCheck, frontColor: '#5dd3b8', backColor: '#36a187' },
+// lato server. Icona e colore da `folderLook` (gli stessi dell'albero a
+// sinistra); qui resta il campo istruzioni delle due cartelle manuali.
+const INSTRUCTIONS = {
+  manuale_uso: { instructionsField: 'usage_instructions', instructionsPlaceholder: "Aggiungi istruzioni d'uso..." },
+  manuale_manutenzione: { instructionsField: 'maintenance_instructions', instructionsPlaceholder: 'Aggiungi istruzioni di manutenzione...' },
 }
+const CATEGORY_LOOK = Object.fromEntries(MACHINE_DOC_CATEGORIES.map(c => [
+  c.id, { icon: FOLDER_LOOK[c.id].icon, frontColor: FOLDER_LOOK[c.id].color, ...INSTRUCTIONS[c.id] },
+]))
 const CATEGORIES = MACHINE_DOC_CATEGORIES.map(c => ({ ...c, ...CATEGORY_LOOK[c.id] }))
 // Cartella virtuale: i file con una categoria che non esiste (il vecchio
 // modulo «Modifica macchina» li salvava come «pdf» o «video»). Prima non
 // si vedevano da nessuna parte; qui si vedono e si spostano.
-export const UNFILED = '__senza_cartella'
 const UNFILED_CATEGORY = {
   id: UNFILED, label: 'Senza cartella', desc: 'Scegli la cartella dall\'anteprima a destra',
-  icon: AlertTriangle, frontColor: '#f59e0b', uploadType: null,
+  icon: FOLDER_LOOK[UNFILED].icon, frontColor: FOLDER_LOOK[UNFILED].color, uploadType: null,
 }
 const CATEGORY_BY_ID = { ...Object.fromEntries(CATEGORIES.map(c => [c.id, c])), [UNFILED]: UNFILED_CATEGORY }
 // La cartella in cui un file si vede: la sua, le foto vecchie senza
@@ -195,12 +191,10 @@ function FolderCard({ category, items, extraCount = 0, onClick, onDropFiles }) {
       onMouseEnter={(e) => { if (!hovering) e.currentTarget.style.background = 'var(--color-surface-2)' }}
       onMouseLeave={(e) => { if (!hovering) e.currentTarget.style.background = 'var(--color-surface-1)' }}
     >
-      {/* icona 3D + conteggio; vuota = icona spenta */}
+      {/* icona + conteggio; vuota = icona grigia */}
       <div className="flex items-start justify-between">
         <div className="relative shrink-0" style={{ lineHeight: 0 }}>
-          <span style={empty ? { filter: 'grayscale(1)', opacity: 0.4, display: 'inline-block' } : { display: 'inline-block' }}>
-            <CategoryIcon3D category={category.id} size={46} />
-          </span>
+          <FolderGlyph category={category.id} size={42} muted={empty} />
           <span className="absolute z-10 text-center text-[10px] font-bold leading-tight"
             style={{
               bottom: -4, right: -8, minWidth: 18, padding: '1px 6px',
@@ -232,7 +226,13 @@ function FolderCard({ category, items, extraCount = 0, onClick, onDropFiles }) {
       <div className="flex items-center justify-between text-[9px] uppercase tracking-wide"
         style={{ paddingTop: 6, fontFamily: F_MONO, color: 'var(--color-text-faint)', borderTop: '1px dashed var(--color-border)' }}>
         {empty
-          ? <><span>Vuota</span><span style={{ color: 'var(--color-primary-light, #3db685)' }}>+ Carica</span></>
+          ? <>
+              <span>Vuota</span>
+              <span className="inline-flex items-center font-semibold rounded-md"
+                style={{ gap: 3, padding: '2px 7px', color: 'var(--color-primary)', border: '1px solid color-mix(in srgb, var(--color-primary) 45%, transparent)', background: 'color-mix(in srgb, var(--color-primary) 10%, transparent)' }}>
+                <Plus size={10} strokeWidth={3} /> Carica
+              </span>
+            </>
           : (
             <>
               <span>{lastUploaded ? `Agg. ${timeAgo(lastUploaded)}` : `${items.length} file`}</span>
@@ -282,7 +282,7 @@ function FolderChooser({ files, onChoose, onClose }) {
                 style={{ padding: '12px 8px 10px', gap: 6, borderRadius: 12, background: 'var(--color-surface-2)', borderColor: 'var(--color-border)' }}
                 onMouseEnter={(e) => { if (!disabled) e.currentTarget.style.borderColor = cat.frontColor }}
                 onMouseLeave={(e) => { e.currentTarget.style.borderColor = 'var(--color-border)' }}>
-                <CategoryIcon3D category={cat.id} size={48} />
+                <FolderGlyph category={cat.id} size={44} />
                 <span className="text-[12px] font-semibold uppercase leading-tight" style={{ fontFamily: F_DISPLAY, color: 'var(--color-text)' }}>{cat.label}</span>
                 <span className="text-[9px] leading-snug line-clamp-2" style={{ color: 'var(--color-text-muted)' }}>{cat.desc}</span>
               </button>
@@ -1123,7 +1123,7 @@ export default function MachineDocumentationTab({
       {dragOver && activeCategory && activeCategory.id !== UNFILED && (
         <div className="absolute z-50 border-2 border-dashed pointer-events-none flex flex-col items-center justify-center backdrop-blur-sm"
           style={{ inset: 8, gap: 8, borderRadius: 16, background: 'rgba(15,61,42,0.85)', borderColor: 'var(--color-primary-light, #3db685)' }}>
-          <CategoryIcon3D category={activeCategory.id} size={72} fallback={<Upload3D size={72} />} />
+          <FolderGlyph category={activeCategory.id} size={72} />
           <p className="text-2xl font-semibold uppercase tracking-wider"
             style={{ fontFamily: F_DISPLAY, color: 'var(--color-primary-light, #3db685)' }}>Rilascia in {activeCategory.label}</p>
           <p className="text-[11px]" style={{ color: 'var(--color-text)' }}>Anche più file insieme · i PDF entrano nella biblioteca AI</p>
@@ -1132,7 +1132,7 @@ export default function MachineDocumentationTab({
       {dragOver && !activeCategory && (
         <div className="absolute z-50 pointer-events-none flex items-center rounded-full shadow-2xl"
           style={{ top: 8, left: '50%', transform: 'translateX(-50%)', gap: 8, padding: '6px 14px 6px 8px', background: 'var(--color-primary)', color: '#fff' }}>
-          <Upload3D size={28} />
+          <Upload size={16} />
           <span className="text-[12px] font-semibold">Rilascia su una cartella, o qui per sceglierla</span>
         </div>
       )}
@@ -1292,7 +1292,7 @@ export default function MachineDocumentationTab({
                   <button onClick={() => setChooser({ files: null })}
                     className="md:col-span-2 flex items-center border border-dashed text-left"
                     style={{ gap: 12, padding: '10px 12px', borderRadius: 12, background: 'var(--color-surface-1)', borderColor: 'var(--color-border)' }}>
-                    <Upload3D size={44} />
+                    <GlyphTile icon={Upload} color="var(--color-primary)" size={44} dashed />
                     <div className="flex-1 min-w-0">
                       <p className="text-[12px] font-semibold" style={{ color: 'var(--color-text)' }}>Nessun file su questa macchina</p>
                       <p className="text-[10px]" style={{ color: 'var(--color-text-muted)' }}>
