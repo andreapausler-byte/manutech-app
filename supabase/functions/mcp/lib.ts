@@ -3,7 +3,7 @@
  * `deno test` senza Supabase.
  */
 
-import { planDueDays } from '../_shared/planDue.ts'
+import { planDueDays, romeDay } from '../_shared/planDue.ts'
 
 // Le cartelle documenti: stessa whitelist di `add_machine_attachment` (071)
 // e stesse etichette di src/lib/machineDocCategories.js.
@@ -162,4 +162,164 @@ export function compact<T extends Record<string, unknown>>(o: T): Partial<T> {
     out[k] = v
   }
   return out as Partial<T>
+}
+
+// ── Interventi registrati (log_maintenance) ──────────────────────────
+
+const DAY_MS = 24 * 60 * 60 * 1000
+
+const ROME_CLOCK = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'Europe/Rome', hourCycle: 'h23',
+  year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric',
+})
+
+/** Minuti tra l'ora italiana e UTC in un istante: 60 d'inverno, 120 d'estate. */
+function romeOffsetMinutes(at: number): number {
+  const p = Object.fromEntries(ROME_CLOCK.formatToParts(new Date(at)).map(x => [x.type, Number(x.value)]))
+  const wall = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second)
+  return Math.round((wall - Math.floor(at / 1000) * 1000) / 60000)
+}
+
+/** Un'ora dell'orologio italiano (giorno, ore, minuti) come istante. */
+export function romeTime(y: number, month: number, d: number, h = 0, mi = 0, s = 0): Date {
+  const wall = Date.UTC(y, month - 1, d, h, mi, s)
+  // Seconda passata: vicino al cambio d'ora l'offset giusto è quello del risultato.
+  const first = wall - romeOffsetMinutes(wall) * 60000
+  return new Date(wall - romeOffsetMinutes(first) * 60000)
+}
+
+/** Il giorno italiano di un istante, AAAA-MM-GG. */
+export function romeDate(at: string | number | Date): string {
+  return new Date(romeDay(at) * DAY_MS).toISOString().slice(0, 10)
+}
+
+/** Inizio e fine (esclusa) del giorno italiano di un istante, in ISO: per cercare gli interventi di quel giorno. */
+export function romeDayBounds(at: string | number | Date): { day: string; start: string; end: string } {
+  const day = romeDay(at)
+  const d0 = new Date(day * DAY_MS)
+  const d1 = new Date((day + 1) * DAY_MS)
+  return {
+    day: d0.toISOString().slice(0, 10),
+    start: romeTime(d0.getUTCFullYear(), d0.getUTCMonth() + 1, d0.getUTCDate()).toISOString(),
+    end: romeTime(d1.getUTCFullYear(), d1.getUTCMonth() + 1, d1.getUTCDate()).toISOString(),
+  }
+}
+
+/** 2026-12-09 → 09/12/2026 */
+export const italianDate = (day: string): string => day.split('-').reverse().join('/')
+
+function checkCalendarDate(y: number, m: number, d: number, raw: string) {
+  const t = new Date(Date.UTC(y, m - 1, d))
+  if (t.getUTCFullYear() !== y || t.getUTCMonth() !== m - 1 || t.getUTCDate() !== d) {
+    throw new Error(`Data inesistente: «${raw}»`)
+  }
+}
+
+const FUTURE_TOLERANCE_MS = 5 * 60 * 1000 // orologi non allineati
+
+/**
+ * Quando è stato fatto un intervento.
+ *  - vuoto: adesso, come «Registra» nell'app;
+ *  - «2026-12-09»: a mezzogiorno italiano, così in UTC non slitta al giorno
+ *    prima (né dopo); se è oggi e mezzogiorno non è ancora arrivato, adesso;
+ *  - «2026-12-09T08:30» o «2026-12-09 08:30», senza fuso: ora italiana;
+ *  - con «Z» o «+01:00»: così com'è.
+ * Si registrano solo interventi già fatti: niente date future.
+ */
+export function parsePerformedAt(input: string | null | undefined, now: Date = new Date()): Date {
+  const raw = (input || '').trim()
+  if (!raw) return new Date(now)
+  let at: Date
+  const day = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/)
+  const local = raw.match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?$/)
+  if (day) {
+    const [y, m, d] = day.slice(1).map(Number)
+    checkCalendarDate(y, m, d, raw)
+    at = romeTime(y, m, d, 12)
+    if (romeDay(at) === romeDay(now) && at.getTime() > now.getTime()) at = new Date(now)
+  } else if (local) {
+    const [y, m, d, h, mi, s] = local.slice(1).map(v => Number(v || 0))
+    checkCalendarDate(y, m, d, raw)
+    if (h > 23 || mi > 59 || s > 59) throw new Error(`Ora non valida: «${raw}»`)
+    at = romeTime(y, m, d, h, mi, s)
+  } else if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})$/i.test(raw)) {
+    at = new Date(raw)
+  } else {
+    throw new Error(`Data non valida «${raw}»: usa AAAA-MM-GG (es. 2026-12-09) o AAAA-MM-GGThh:mm`)
+  }
+  if (Number.isNaN(at.getTime())) throw new Error(`Data non valida: «${raw}»`)
+  if (at.getTime() > now.getTime() + FUTURE_TOLERANCE_MS) {
+    throw new Error(`«${raw}» è nel futuro: si registrano solo interventi già fatti (per quelli da fare c'è il piano di manutenzione)`)
+  }
+  if (at.getTime() < Date.UTC(2000, 0, 1)) throw new Error(`Data troppo vecchia: «${raw}»`)
+  return at
+}
+
+/** Titoli confrontabili: maiuscole, accenti e spazi non contano. */
+export const normTitle = (s: string | null | undefined): string =>
+  (s || '').normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim()
+
+/**
+ * Lo stesso intervento già registrato quel giorno su quella macchina:
+ * con un piano conta il piano, senza piano conta il titolo (anche contro
+ * gli interventi di un piano che si chiama così: è il doppione di chi ha
+ * dimenticato plan_id).
+ */
+export function findDuplicateLog<T extends { plan_id?: string | null; title?: string | null }>(
+  sameDay: T[],
+  next: { plan_id?: string | null; title: string },
+): T | undefined {
+  if (next.plan_id) return sameDay.find(l => l.plan_id === next.plan_id)
+  const t = normTitle(next.title)
+  return sameDay.find(l => normTitle(l.title) === t)
+}
+
+export type LogMedia = { type: 'pdf' | 'photo'; url: string; name: string }
+
+/** Come isPdfMedia di src/lib/logMedia.js: `type` da solo non basta, nel tempo ci sono finiti tre formati. */
+export const isPdfMedia = (m: { type?: unknown; name?: unknown; url?: unknown } | null | undefined): boolean =>
+  m?.type === 'pdf' || /\.pdf$/i.test(String(m?.name || '')) || /\.pdf$/i.test(String(m?.url || ''))
+
+/**
+ * I documenti della macchina da collegare a un intervento, nel formato di
+ * `maintenance_logs.media` che scrive l'app (LogAttachmentsPicker):
+ * [{ type: 'pdf' | 'photo', url, name }].
+ *
+ * Un documento della macchina non ha un id: lo identifica il suo URL (come
+ * in update_/remove_machine_attachment, migration 073). Si accetta anche il
+ * percorso nello storage (`machines/<id>/docs/…`, l'uploaded_path).
+ */
+export function logMediaFromDocuments(attachments: Record<string, any>[], ids: string[]): LogMedia[] {
+  const out: LogMedia[] = []
+  const seen = new Set<string>()
+  for (const raw of ids) {
+    const id = (raw || '').trim()
+    if (!id) continue
+    const path = id.replace(/^\/+/, '')
+    const doc = attachments.find(a => typeof a?.url === 'string' &&
+      (a.url === id || (path.startsWith('machines/') && a.url.endsWith(`/${path}`))))
+    if (!doc) {
+      throw new Error(`Documento non trovato tra quelli di questa macchina: ${id}. Caricalo prima con upload_document e passa l'url che restituisce.`)
+    }
+    if (seen.has(doc.url)) continue
+    seen.add(doc.url)
+    const pdf = isPdfMedia(doc)
+    if (!pdf && doc.type !== 'image' && doc.type !== 'photo') {
+      throw new Error(`«${doc.name || id}» è un ${doc.type || 'file'}: a un intervento si collegano solo PDF e foto`)
+    }
+    out.push({ type: pdf ? 'pdf' : 'photo', url: doc.url, name: doc.name || (pdf ? 'Documento.pdf' : 'Foto') })
+  }
+  return out
+}
+
+/** Gli allegati di un intervento registrato, per i risultati. */
+export function logDocuments(media: unknown): { nome?: string; tipo: string; url: string }[] {
+  if (!Array.isArray(media)) return []
+  return media
+    .filter(m => m && typeof m.url === 'string' && m.url)
+    .map(m => ({
+      ...(m.name ? { nome: String(m.name) } : {}),
+      tipo: isPdfMedia(m) ? 'pdf' : m.type === 'video' ? 'video' : 'foto',
+      url: m.url as string,
+    }))
 }

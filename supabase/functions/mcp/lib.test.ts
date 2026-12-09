@@ -1,7 +1,8 @@
 // deno test supabase/functions/mcp/lib.test.ts
 import { assert, assertEquals, assertThrows } from 'jsr:@std/assert@1'
 import {
-  attachmentType, checkDownloadUrl, componentTree, directDownloadUrl, nameplateFromText, planDue,
+  attachmentType, checkDownloadUrl, componentTree, directDownloadUrl, findDuplicateLog, logDocuments,
+  logMediaFromDocuments, nameplateFromText, parsePerformedAt, planDue, romeDate, romeDayBounds, romeTime,
   safeFileName, sanitizeSearch,
 } from './lib.ts'
 
@@ -85,4 +86,109 @@ Deno.test('directDownloadUrl: link di condivisione Drive', () => {
     'https://drive.google.com/uc?export=download&id=1AbC_d-9',
   )
   assertEquals(directDownloadUrl(new URL('https://x.it/a.pdf')).href, 'https://x.it/a.pdf')
+})
+
+// ── log_maintenance ──────────────────────────────────────────────────
+
+Deno.test('romeTime: ora italiana, inverno ed estate', () => {
+  assertEquals(romeTime(2026, 12, 9, 12).toISOString(), '2026-12-09T11:00:00.000Z')
+  assertEquals(romeTime(2026, 7, 15, 12).toISOString(), '2026-07-15T10:00:00.000Z')
+  // Il giorno del cambio d'ora (25 ottobre 2026, alle 3 si torna alle 2)
+  assertEquals(romeTime(2026, 10, 25, 0).toISOString(), '2026-10-24T22:00:00.000Z')
+  assertEquals(romeTime(2026, 10, 25, 12).toISOString(), '2026-10-25T11:00:00.000Z')
+})
+
+Deno.test('parsePerformedAt: una data senza ora è mezzogiorno italiano, non il giorno prima in UTC', () => {
+  const now = new Date('2026-12-09T16:00:00Z')
+  const d = parsePerformedAt('2026-12-09', now)
+  assertEquals(d.toISOString(), '2026-12-09T11:00:00.000Z')
+  assertEquals(romeDate(d), '2026-12-09')
+  // D'estate mezzogiorno è alle 10 UTC
+  assertEquals(parsePerformedAt('2026-07-15', now).toISOString(), '2026-07-15T10:00:00.000Z')
+  // Oggi, prima di mezzogiorno: adesso, non nel futuro
+  const morning = new Date('2026-12-09T08:30:00Z')
+  assertEquals(parsePerformedAt('2026-12-09', morning).toISOString(), morning.toISOString())
+  // Senza data: adesso
+  assertEquals(parsePerformedAt(undefined, now).toISOString(), now.toISOString())
+  assertEquals(parsePerformedAt('  ', now).toISOString(), now.toISOString())
+})
+
+Deno.test('parsePerformedAt: ora senza fuso = ora italiana, con fuso così com\'è', () => {
+  const now = new Date('2026-12-09T16:00:00Z')
+  assertEquals(parsePerformedAt('2026-12-09T08:30', now).toISOString(), '2026-12-09T07:30:00.000Z')
+  assertEquals(parsePerformedAt('2026-12-09 08:30:15', now).toISOString(), '2026-12-09T07:30:15.000Z')
+  assertEquals(parsePerformedAt('2026-12-09T08:30:00Z', now).toISOString(), '2026-12-09T08:30:00.000Z')
+  assertEquals(parsePerformedAt('2026-12-09T08:30:00+01:00', now).toISOString(), '2026-12-09T07:30:00.000Z')
+  // Mezzanotte e mezza italiana del 9 è ancora l'8 in UTC: il giorno resta il 9
+  assertEquals(romeDate(parsePerformedAt('2026-12-09T00:30', now)), '2026-12-09')
+})
+
+Deno.test('parsePerformedAt: niente futuro, niente date inventate', () => {
+  const now = new Date('2026-12-09T16:00:00Z')
+  assertThrows(() => parsePerformedAt('2026-12-10', now), Error, 'nel futuro')
+  assertThrows(() => parsePerformedAt('2026-12-09T18:00', now), Error, 'nel futuro') // 17 UTC
+  assertEquals(parsePerformedAt('2026-12-09T17:03', now).toISOString(), '2026-12-09T16:03:00.000Z') // 3 min di orologio
+  assertThrows(() => parsePerformedAt('2026-02-30', now), Error, 'inesistente')
+  assertThrows(() => parsePerformedAt('09/12/2026', now), Error, 'AAAA-MM-GG')
+  assertThrows(() => parsePerformedAt('ieri', now), Error, 'non valida')
+  assertThrows(() => parsePerformedAt('2026-12-09T25:00', now), Error, 'Ora non valida')
+  assertThrows(() => parsePerformedAt('1999-12-31', now), Error, 'troppo vecchia')
+})
+
+Deno.test('romeDayBounds: il giorno italiano in UTC', () => {
+  assertEquals(romeDayBounds('2026-12-09T11:00:00Z'), {
+    day: '2026-12-09', start: '2026-12-08T23:00:00.000Z', end: '2026-12-09T23:00:00.000Z',
+  })
+  // Alle 23:30 UTC dell'8 in Italia è già il 9
+  assertEquals(romeDayBounds('2026-12-08T23:30:00Z').day, '2026-12-09')
+  // Il giorno del cambio d'ora dura 25 ore
+  const dst = romeDayBounds('2026-10-25T12:00:00Z')
+  assertEquals([dst.start, dst.end], ['2026-10-24T22:00:00.000Z', '2026-10-25T23:00:00.000Z'])
+})
+
+Deno.test('findDuplicateLog: col piano conta il piano, senza piano il titolo', () => {
+  const sameDay = [
+    { id: 'l1', plan_id: 'p-fgas', title: 'Controllo perdite F-GAS' },
+    { id: 'l2', plan_id: null, title: 'Sostituita  tenuta meccanica' },
+  ]
+  assertEquals(findDuplicateLog(sameDay, { plan_id: 'p-fgas', title: 'altro titolo' })?.id, 'l1')
+  assertEquals(findDuplicateLog(sameDay, { plan_id: 'p-olio', title: 'Controllo perdite F-GAS' }), undefined)
+  assertEquals(findDuplicateLog(sameDay, { title: 'sostituita tenuta MECCANICA ' })?.id, 'l2')
+  // Senza piano ma col titolo di un piano registrato: è il doppione di chi ha dimenticato plan_id
+  assertEquals(findDuplicateLog(sameDay, { title: 'controllo perdite f-gas' })?.id, 'l1')
+  assertEquals(findDuplicateLog(sameDay, { title: 'Pulizia condensatore' }), undefined)
+  assertEquals(findDuplicateLog([{ id: 'x', title: 'Acidità olio' }], { title: 'acidita olio' })?.id, 'x')
+})
+
+Deno.test('logMediaFromDocuments: documenti della macchina nel formato media dell\'app', () => {
+  const base = 'https://x.supabase.co/storage/v1/object/public/attachments/machines/m1/docs'
+  const attachments = [
+    { type: 'pdf', category: 'intervento_esterno', name: 'FdL 487 Proservice', url: `${base}/1-FdL_487.pdf` },
+    { type: 'image', category: 'foto', name: 'Targa', url: `${base}/2-targa.jpg` },
+    { type: 'video', category: 'foto', name: 'Rumore', url: `${base}/3-rumore.mp4` },
+  ]
+  assertEquals(logMediaFromDocuments(attachments, [`${base}/1-FdL_487.pdf`, 'machines/m1/docs/2-targa.jpg', `${base}/1-FdL_487.pdf`]), [
+    { type: 'pdf', url: `${base}/1-FdL_487.pdf`, name: 'FdL 487 Proservice' },
+    { type: 'photo', url: `${base}/2-targa.jpg`, name: 'Targa' },
+  ])
+  assertThrows(() => logMediaFromDocuments(attachments, [`${base}/3-rumore.mp4`]), Error, 'solo PDF e foto')
+  assertThrows(() => logMediaFromDocuments(attachments, ['https://altro.it/FdL_487.pdf']), Error, 'non trovato')
+  // Un nome di file da solo non basta: potrebbe essere di un'altra macchina
+  assertThrows(() => logMediaFromDocuments(attachments, ['1-FdL_487.pdf']), Error, 'non trovato')
+})
+
+Deno.test('logDocuments: i tre formati di media', () => {
+  assertEquals(logDocuments([
+    { type: 'pdf', url: 'https://x/a.pdf', name: 'FdL 487' },
+    { type: 'document', url: 'https://x/b.pdf', name: 'foglio.pdf' },
+    { type: 'photo', url: 'https://x/c.jpg' },
+    { type: 'image', url: 'https://x/d.jpg', name: 'Filtro' },
+    { type: 'pdf' },
+  ]), [
+    { nome: 'FdL 487', tipo: 'pdf', url: 'https://x/a.pdf' },
+    { nome: 'foglio.pdf', tipo: 'pdf', url: 'https://x/b.pdf' },
+    { tipo: 'foto', url: 'https://x/c.jpg' },
+    { nome: 'Filtro', tipo: 'foto', url: 'https://x/d.jpg' },
+  ])
+  assertEquals(logDocuments(null), [])
 })

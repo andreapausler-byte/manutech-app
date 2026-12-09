@@ -1,6 +1,6 @@
 # ManuTech come server MCP
 
-Da v5.43 ManuTech si collega a Claude (claude.ai, app desktop, Claude Code, Cowork) come **connettore MCP**. Dopo il collegamento Claude legge l'anagrafica, le scadenze e le segnalazioni, e chi ha il ruolo giusto può anche caricare macchine, pezzi, piani e manuali.
+Da v5.43 ManuTech si collega a Claude (claude.ai, app desktop, Claude Code, Cowork) come **connettore MCP**. Dopo il collegamento Claude legge l'anagrafica, le scadenze e le segnalazioni, e chi ha il ruolo giusto può anche caricare macchine, pezzi, piani e manuali, e (da v5.48) registrare gli interventi eseguiti.
 
 Indirizzo del connettore:
 
@@ -25,6 +25,16 @@ Il caso per cui è nato: **una linea nuova con molti macchinari** (es. la linea 
 Quello che carica un tecnico arriva all'admin in «Dal campo, da rivedere», come se l'avesse fatto dal telefono.
 
 Altri usi in sola lettura: «cosa scade questa settimana?», «che segnalazioni aperte ha la riempitrice?», «quali interventi abbiamo fatto sul pastorizzatore quest'anno?», «dov'è lo schema elettrico del nastro 3?».
+
+### Registrare gli interventi di una ditta esterna (v5.48)
+
+Il caso tipico: la ditta lascia i fogli di lavoro in PDF, uno per attività. Si passano a Claude e gli si chiede di registrarli. Per ogni foglio Claude:
+
+1. trova la macchina e il piano giusto (`get_machine`, `list_maintenance_due`);
+2. carica il PDF nella cartella **Ditta Esterna** della macchina (`upload_document`, cartella `intervento_esterno`);
+3. registra l'intervento (`log_maintenance`) col piano, la data, la ditta (`contractor_name`, es. «Proservice»), il numero del foglio (`contractor_reference`, es. «FdL 487»), i ricambi usati e il PDF appena caricato (`document_ids`).
+
+La scadenza del piano riparte da quel giorno, come registrando dall'app. Una data senza ora vale mezzogiorno (ora italiana); le date future sono rifiutate; lo stesso piano registrato due volte nello stesso giorno è rifiutato come doppione (si forza con `allow_duplicate`).
 
 ---
 
@@ -96,10 +106,10 @@ Tutti i ruoli (lettura):
 | `list_reports` | Segnalazioni filtrate per stato, macchina, data, «assegnate a me» |
 | `get_report` | Una segnalazione per id o codice (`TK-26338-03`) |
 | `list_maintenance_due` | Manutenzioni scadute o in scadenza nei prossimi N giorni |
-| `list_maintenance_history` | Interventi registrati, per macchina, pezzo o periodo |
+| `list_maintenance_history` | Interventi registrati, per macchina, pezzo o periodo, con ditta, numero del foglio di lavoro e documenti collegati |
 | `search_documents` | Manuali e schede per nome, cartella o macchina, con link |
 
-Solo **tecnico** e **admin** (scrittura dell'anagrafica):
+Solo **tecnico** e **admin** (scrittura dell'anagrafica e degli interventi):
 
 | Strumento | Cosa fa |
 |---|---|
@@ -110,15 +120,19 @@ Solo **tecnico** e **admin** (scrittura dell'anagrafica):
 | `create_maintenance_plan` | Nuovo piano «ogni N giorni» su macchina o pezzo |
 | `upload_document` | Carica un manuale da link, da file allegato o da caricamento diretto |
 | `prepare_document_upload` | Prepara il caricamento diretto di un file grande (fino a 50 MB) |
+| `log_maintenance` | Registra un intervento già eseguito: programmato (col piano, la scadenza riparte) o straordinario; ditta esterna, numero del foglio di lavoro, ricambi, documenti della macchina collegati |
 
-Un **operatore** vede solo i nove strumenti di lettura: quelli di scrittura per lui non esistono.
+`log_maintenance` fa quello che fa «Registra» nell'app, né più né meno: scrive l'intervento con la RPC `create_maintenance_log`; se c'è un piano, lo rimette «da eseguire» se qualcuno l'aveva preso in carico e manda la notifica «Manutenzione registrata» (push ed email agli admin, secondo le loro preferenze); se c'è un PDF collegato, rilancia l'indicizzazione della biblioteca della macchina. Non cambia lo stato della segnalazione eventualmente collegata e non dà ManuCoin. Gli interventi non si correggono né si eliminano da Claude: si fa dall'app.
+
+Un **operatore** vede solo i nove strumenti di lettura: quelli di scrittura per lui non esistono (nell'app non registra interventi).
 
 ---
 
 ## Sicurezza
 
 - **Stesse regole dell'app.** Ogni chiamata gira col token dell'utente: valgono le RLS del database, l'org, il ruolo. Claude non ha una chiave «di servizio».
-- **Niente eliminazioni**, e le segnalazioni sono in sola lettura: il loro testo lo scrivono gli operatori, e non deve poter guidare un'azione di Claude.
+- **Niente eliminazioni**, e le segnalazioni sono in sola lettura: il loro testo lo scrivono gli operatori, e non deve poter guidare un'azione di Claude. Un intervento può essere collegato a una segnalazione, ma non ne cambia lo stato.
+- **Org e autore di un intervento** li scrive il database dal token, mai dai parametri. Piano, pezzo, segnalazione e documenti devono essere della stessa macchina (e quindi della stessa org).
 - **Account sospesi o non ancora approvati** vengono rifiutati a ogni chiamata (403), anche se il collegamento era stato fatto prima.
 - **Link da scaricare**: solo `https`, niente indirizzi interni o di rete locale, niente pagine web al posto del file, massimo 50 MB.
 - **Togliere l'accesso**:
@@ -135,7 +149,8 @@ Un **operatore** vede solo i nove strumenti di lettura: quelli di scrittura per 
 | Il consenso si apre su `localhost` | *Site URL* non è l'indirizzo di produzione |
 | Collegato, ma ogni strumento dà 401 | Manca la chiave di firma asimmetrica (punto 1) |
 | 403 «Profilo ManuTech non trovato» / account disabilitato | L'utente non è approvato o è stato sospeso |
-| Claude non vede «Crea macchina» | Il ruolo è operatore |
+| Claude non vede «Crea macchina» o «Registra intervento» | Il ruolo è operatore |
+| «Già registrato il …» | Lo stesso piano (o, senza piano, lo stesso titolo) c'è già su quella macchina quel giorno: è un doppione, oppure si ripete con `allow_duplicate` |
 
 I log della funzione: pannello Supabase → *Edge Functions → mcp → Logs*.
 
