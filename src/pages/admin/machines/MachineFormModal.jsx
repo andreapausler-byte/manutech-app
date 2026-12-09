@@ -1,7 +1,7 @@
 import { Modal, Input, Textarea, Button } from '../../../components/ui'
-import { Camera, FileText, Video, Trash2, X, MapPin } from 'lucide-react'
+import { Camera, X, MapPin } from 'lucide-react'
 
-export default function MachineFormModal({ open, onClose, editing, form, setForm, photoUrl, setPhotoUrl, attachments, setAttachments, areas = [], onSave, onUploadPhoto, onAddAttachment }) {
+export default function MachineFormModal({ open, onClose, editing, form, setForm, photoUrl, setPhotoUrl, areas = [], onSave, onUploadPhoto }) {
   const set = (key, val) => setForm(f => ({ ...f, [key]: val }))
 
   return (
@@ -42,20 +42,11 @@ export default function MachineFormModal({ open, onClose, editing, form, setForm
           {photoUrl ? <div className="relative w-32 h-24 rounded-xl overflow-hidden border border-token"><img src={photoUrl} alt="" className="w-full h-full object-cover" /><button onClick={() => setPhotoUrl('')} className="absolute top-1 right-1 w-6 h-6 bg-red-500 rounded-full flex items-center justify-center"><X size={12} className="text-white" /></button></div>
             : <button onClick={onUploadPhoto} className="flex items-center gap-2 px-4 py-3 bg-surface-2 border border-token rounded-xl text-sm text-muted hover:text-white transition-all"><Camera size={16} /> Carica foto</button>}
         </div>
-        <div>
-          <label className="block text-sm text-muted mb-2 uppercase tracking-wider font-semibold">Documentazione ({attachments.length})</label>
-          <div className="flex gap-2 mb-3">
-            <Button size="sm" variant="outline" onClick={() => onAddAttachment('pdf')}><FileText size={14} className="text-red-400" /> PDF</Button>
-            <Button size="sm" variant="outline" onClick={() => onAddAttachment('video')}><Video size={14} className="text-emerald-400" /> Video</Button>
-          </div>
-          {attachments.map((a, i) => (
-            <div key={i} className="flex items-center gap-2 bg-surface-2 rounded-lg p-2.5 mb-1.5">
-              {a.type === 'pdf' ? <FileText size={14} className="text-red-400" /> : <Video size={14} className="text-emerald-400" />}
-              <span className="text-sm text-secondary flex-1 truncate">{a.name}</span>
-              <button onClick={() => setAttachments(at => at.filter((_, j) => j !== i))} className="text-faint hover:text-red-400"><Trash2 size={13} /></button>
-            </div>
-          ))}
-        </div>
+        {/* I documenti si caricano dalla scheda (Documentazione), una
+            cartella per tipo: il modulo non tocca l'elenco dei file. */}
+        <p className="text-xs text-faint">
+          {editing ? 'Foto e documenti si caricano dalla scheda, in Documentazione.' : 'Dopo «Crea» si apre la scheda: lì carichi manuali, schemi e foto.'}
+        </p>
         <Button onClick={onSave} className="w-full" size="lg" disabled={!form.name.trim()}>{editing ? 'Salva' : 'Crea'}</Button>
       </div>
     </Modal>

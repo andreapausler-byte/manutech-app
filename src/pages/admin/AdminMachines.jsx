@@ -2,12 +2,15 @@
  * AdminMachines v6.0 — Premium area view con quick actions
  */
 
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, useRef } from 'react'
 import { db } from '../../lib/supabase'
 import { isReportOpen } from '../../lib/constants'
 import { EmptyState, Spinner } from '../../components/ui'
 import { useAuth } from '../../contexts/AuthContext'
 import { useToast } from '../../hooks/useToast'
+import { useImageCompressor } from '../../hooks/useImageCompressor'
+import { useV6Navigate } from '../../contexts/V6NavigateContext'
+import { hasPlantMap } from '../../lib/plantMap'
 import PageHeader from '../../components/layout/PageHeader'
 import { findNavItem } from '../../lib/adminNav'
 import MachineDetailSheet from './machines/MachineDetailSheet'
@@ -21,12 +24,15 @@ import CSVImportModal from './machines/CSVImportModal'
 import ComponentFormModal from './machines/ComponentFormModal'
 import AreaManagerModal from './machines/AreaManagerModal'
 import RegistryReviewPanel from './machines/RegistryReviewPanel'
+import CompletenessRow from './machines/CompletenessRow'
+import { Machine3D } from '../../components/icons/Icon3D'
+import { machineCompleteness } from '../../lib/machineCompleteness'
 import { buildNameplate } from '../../lib/nameplate'
+import { MACHINE_DOC_CATEGORY_BY_ID } from '../../lib/machineDocCategories'
 import { machineUrl } from '../../lib/machineLink'
 import QRCode from 'qrcode'
 import {
-  Plus, Cog, Search, SlidersHorizontal,
-  ArrowUpDown, Map, MapPin, ChevronDown,
+  Plus, Cog, Search, Map, MapPin, ChevronDown, X,
 } from 'lucide-react'
 
 const NAV_ITEM = findNavItem('machines')
@@ -35,6 +41,8 @@ export default function AdminMachines({ onOpenAssistant, initialMachineId }) {
   const { user } = useAuth()
   const toast = useToast()
   const logEdit = useMaintenanceLogEdit(user)
+  const { compress } = useImageCompressor()
+  const navigate = useV6Navigate()
   const [machines, setMachines] = useState([])
   const [reports, setReports] = useState([])
   const [users, setUsers] = useState([])
@@ -46,7 +54,6 @@ export default function AdminMachines({ onOpenAssistant, initialMachineId }) {
   const [editing, setEditing] = useState(null)
   const [search, setSearch] = useState('')
   const [form, setForm] = useState({ name: '', department: '', description: '', notes: '', model: '', serial_number: '', manufacturer: '', year: '', area_id: '' })
-  const [attachments, setAttachments] = useState([])
   const [photoUrl, setPhotoUrl] = useState('')
 
   // Detail
@@ -56,6 +63,10 @@ export default function AdminMachines({ onOpenAssistant, initialMachineId }) {
   const [logs, setLogs] = useState([])
   const [planLastLogs, setPlanLastLogs] = useState({})
   const [detailTab, setDetailTab] = useState('overview')
+  // Cartella della Documentazione su cui aprire la scheda (dalla riga
+  // «cosa manca» della card: un clic sullo schema elettrico spento porta
+  // dritto in Schemi Elettrici).
+  const [initialDocsFolder, setInitialDocsFolder] = useState(null)
 
   // Report detail
   const [selectedReport, setSelectedReport] = useState(null)
@@ -85,6 +96,11 @@ export default function AdminMachines({ onOpenAssistant, initialMachineId }) {
   const [editingComponent, setEditingComponent] = useState(null)
   const [componentForm, setComponentForm] = useState({ name: '', type: '', manufacturer: '', model: '', serial_number: '', year: '', notes: '', parent_id: '', nameplate_text: '' })
   const [componentUploading, setComponentUploading] = useState(false)
+  // Caricamento in corso dalla console: { done, total, name } o null.
+  const [uploadProgress, setUploadProgress] = useState(null)
+  // I caricamenti si mettono in fila: un file alla volta, anche se ne
+  // trascini altri mentre i primi stanno ancora salendo.
+  const uploadQueue = useRef(Promise.resolve())
 
   // Components cache per machine (for card preview)
   const [moveMenuId, setMoveMenuId] = useState(null)
@@ -168,8 +184,8 @@ export default function AdminMachines({ onOpenAssistant, initialMachineId }) {
   }
 
   // ── Detail ──
-  const openDetail = async (machine, tab = 'overview') => {
-    setSel(machine); setDetailTab(tab)
+  const openDetail = async (machine, tab = 'overview', docsFolder = null) => {
+    setSel(machine); setDetailTab(tab); setInitialDocsFolder(docsFolder)
     const [url, p, l, comp] = await Promise.all([generateQR(machine), db.getMaintenancePlans(machine.id), db.getMaintenanceLogs(machine.id), db.getMachineComponents(machine.id)])
     setQrDataUrl(url); setPlans(p); setLogs(l); setComponents(comp)
     const entries = await Promise.all(p.map(plan => db.getLastLogForPlan(plan.id).then(log => [plan.id, log])))
@@ -192,18 +208,19 @@ export default function AdminMachines({ onOpenAssistant, initialMachineId }) {
   }
 
   // ── Machine CRUD ──
-  const openNew = () => { setEditing(null); setForm({ name: '', department: '', description: '', notes: '', model: '', serial_number: '', manufacturer: '', year: '', area_id: '', usage_instructions: '', maintenance_instructions: '' }); setAttachments([]); setPhotoUrl(''); setShowForm(true) }
-  const openEdit = (m) => { setEditing(m); setForm({ name: m.name, department: m.department||'', description: m.description||'', notes: m.notes||'', model: m.model||'', serial_number: m.serial_number||'', manufacturer: m.manufacturer||'', year: m.year||'', area_id: m.area_id||'', usage_instructions: m.usage_instructions||'', maintenance_instructions: m.maintenance_instructions||'' }); setAttachments(m.attachments||[]); setPhotoUrl(m.photo_url||''); setShowForm(true); setSel(null) }
+  const openNew = () => { setEditing(null); setForm({ name: '', department: '', description: '', notes: '', model: '', serial_number: '', manufacturer: '', year: '', area_id: '', usage_instructions: '', maintenance_instructions: '' }); setPhotoUrl(''); setShowForm(true) }
+  const openEdit = (m) => { setEditing(m); setForm({ name: m.name, department: m.department||'', description: m.description||'', notes: m.notes||'', model: m.model||'', serial_number: m.serial_number||'', manufacturer: m.manufacturer||'', year: m.year||'', area_id: m.area_id||'', usage_instructions: m.usage_instructions||'', maintenance_instructions: m.maintenance_instructions||'' }); setPhotoUrl(m.photo_url||''); setShowForm(true); setSel(null) }
 
   const uploadPhoto = () => {
     const input = document.createElement('input'); input.type = 'file'; input.accept = 'image/*'
-    input.onchange = async (e) => { const f = e.target.files[0]; if (!f) return; try { const url = await db.uploadFile('attachments', `photo-${Date.now()}`, f); setPhotoUrl(url); toast.success('Foto caricata') } catch (err) { toast.error('Errore upload: ' + (err.message || 'riprova')) } }
-    input.click()
-  }
-  const addAttachment = (type, category = null) => {
-    const accept = type === 'pdf' ? '.pdf' : type === 'image' ? 'image/*' : 'video/*'
-    const input = document.createElement('input'); input.type = 'file'; input.accept = accept
-    input.onchange = async (e) => { const f = e.target.files[0]; if (!f) return; try { const url = await db.uploadFile('attachments', `${Date.now()}`, f); setAttachments(a => [...a, { type, category: category || type, name: f.name, url }]); toast.success('File caricato') } catch (err) { toast.error('Errore upload: ' + (err.message || 'riprova')) } }
+    input.onchange = async (e) => {
+      const f = e.target.files[0]; if (!f) return
+      try {
+        const { file } = await compress(f)
+        const url = await db.uploadFile('attachments', `photo-${Date.now()}`, file)
+        setPhotoUrl(url); toast.success('Foto caricata')
+      } catch (err) { toast.error('Errore upload: ' + (err.message || 'riprova')) }
+    }
     input.click()
   }
 
@@ -221,88 +238,69 @@ export default function AdminMachines({ onOpenAssistant, initialMachineId }) {
     } catch (err) { toast.error('Errore: ' + (err.message || 'riprova')) }
   }
 
-  const uploadToMachine = (type, category) => {
-    const accept = type === 'image' ? 'image/*' : '.pdf'
-    const input = document.createElement('input'); input.type = 'file'; input.accept = accept
-    input.onchange = async (e) => {
-      const f = e.target.files[0]; if (!f || !sel) return
-      try {
-        const url = await db.uploadFile('attachments', `${sel.id}/${category}-${Date.now()}`, f)
-        const newAttachment = {
-          type, category, name: f.name, url,
-          uploaded_at: new Date().toISOString(),
-          uploaded_by_name: user?.name || null,
-        }
-        const newAttachments = [...(sel.attachments || []), newAttachment]
-        const updated = await db.updateMachine(sel.id, { attachments: newAttachments })
-        setSel(prev => ({ ...prev, ...updated }))
-        toast.success('File caricato')
-        // PDF → indicizza AI
-        if (type === 'pdf') triggerReindex(sel.id)
-      } catch (err) { toast.error('Errore upload: ' + (err.message || 'riprova')) }
+  // ── Caricare file sulla macchina ──
+  // Tutto quello che entra dalla console passa da qui: scelta dal
+  // computer, trascinamento su una cartella, file di un componente.
+  //   - un file alla volta, in fila: ognuno passa da add_machine_attachment,
+  //     che aggiunge solo il suo e mette autore e data (061/073). Prima la
+  //     console riscriveva tutto l'elenco e, trascinando 5 file, ne
+  //     restava uno;
+  //   - le foto si comprimono come dal telefono (1920 px, JPEG);
+  //   - una sola indicizzazione AI alla fine, se è entrato almeno un PDF.
+  const uploadFilesToMachine = (files, category, component = null) => {
+    const list = Array.from(files || [])
+    const machineId = sel?.id
+    if (!machineId || list.length === 0) return Promise.resolve()
+    const run = async () => {
+      let ok = 0, anyPdf = false
+      const failed = []
+      if (component) setComponentUploading(true)
+      for (const [i, f] of list.entries()) {
+        const isPdf = f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf')
+        const isImage = f.type.startsWith('image/')
+        if (!isPdf && !isImage) { failed.push(`${f.name}: carica PDF o immagini`); continue }
+        if (category === 'foto' && !isImage) { failed.push(`${f.name}: in Galleria Foto vanno le immagini`); continue }
+        setUploadProgress({ done: i, total: list.length, name: f.name })
+        try {
+          const file = isImage ? (await compress(f)).file : f
+          const folder = component ? `${machineId}/${component.id}` : machineId
+          const url = await db.uploadFile('attachments', `${folder}/${category}-${Date.now()}-${i}`, file)
+          const attachments = await db.addMachineAttachment(machineId, {
+            url, type: isPdf ? 'pdf' : 'image', category, name: f.name,
+            component_id: component?.id || null, component_name: component?.name || null,
+            uploaded_by_name: user?.name || null,
+          })
+          setSel(prev => (prev && prev.id === machineId ? { ...prev, attachments } : prev))
+          ok++
+          if (isPdf) anyPdf = true
+        } catch (err) { failed.push(`${f.name}: ${err.message || 'errore'}`) }
+      }
+      setUploadProgress(null)
+      if (component) setComponentUploading(false)
+      const where = component ? ` su ${component.name}` : ''
+      if (ok > 0 && failed.length === 0) toast.success(ok === 1 ? `File caricato${where}` : `${ok} file caricati${where}`)
+      else if (ok > 0) toast.error(`${ok} caricati, ${failed.length} no — ${failed.join(' · ')}`)
+      else if (failed.length > 0) toast.error(failed.join(' · '))
+      if (anyPdf) triggerReindex(machineId)
     }
+    uploadQueue.current = uploadQueue.current.then(run, run)
+    return uploadQueue.current
+  }
+
+  // Apre la scelta file del computer, più file insieme.
+  const pickFiles = (accept, onFiles) => {
+    const input = document.createElement('input')
+    input.type = 'file'; input.accept = accept; input.multiple = true
+    input.onchange = (e) => { const fs = Array.from(e.target.files || []); if (fs.length) onFiles(fs) }
     input.click()
   }
+  const acceptFor = (category) => (category === 'foto' ? 'image/*' : 'application/pdf,.pdf,image/*')
 
-  // Upload diretto da File (drag & drop). Stessa logica di uploadToMachine
-  // ma riceve gia' il File invece di aprire un input picker.
-  const uploadFileToMachine = async (file, category) => {
-    if (!file || !sel) return
-    const isImage = file.type.startsWith('image/')
-    const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')
-    if (!isImage && !isPdf) {
-      toast.error('Formato non supportato. Carica PDF o immagini.')
-      return
-    }
-    const type = isImage ? 'image' : 'pdf'
-    try {
-      const url = await db.uploadFile('attachments', `${sel.id}/${category}-${Date.now()}`, file)
-      const newAttachment = {
-        type, category, name: file.name, url,
-        uploaded_at: new Date().toISOString(),
-        uploaded_by_name: user?.name || null,
-      }
-      const newAttachments = [...(sel.attachments || []), newAttachment]
-      const updated = await db.updateMachine(sel.id, { attachments: newAttachments })
-      setSel(prev => ({ ...prev, ...updated }))
-      toast.success('File caricato')
-      if (type === 'pdf') triggerReindex(sel.id)
-    } catch (err) { toast.error('Errore upload: ' + (err.message || 'riprova')) }
-  }
+  const uploadToMachine = (_type, category) => pickFiles(acceptFor(category), fs => uploadFilesToMachine(fs, category))
 
-  // ── File di un componente ──
-  // Stesso posto degli altri file della macchina (machines.attachments):
-  // cambia solo l'etichetta `component_id`, che dice sotto quale pezzo sono
-  // archiviati. Cosi' la foto della pompa resta nella Galleria Foto e il suo
-  // manuale resta nella biblioteca AI del macchinario.
-  //
-  // Passa dalla RPC add_machine_attachment (062) e non da updateMachine:
-  // e' il server a verificare che il componente sia davvero di questa
-  // macchina, e a mettere autore e data.
   const uploadComponentFile = (component, category) => {
     if (!component || !sel) return
-    const accept = category === 'foto' ? 'image/*' : 'application/pdf,image/*'
-    const input = document.createElement('input'); input.type = 'file'; input.accept = accept
-    input.onchange = async (e) => {
-      const f = e.target.files[0]; if (!f) return
-      const isPdf = f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf')
-      const isImage = f.type.startsWith('image/')
-      if (!isPdf && !isImage) { toast.error('Formato non supportato. Carica PDF o immagini.'); return }
-      setComponentUploading(true)
-      try {
-        const url = await db.uploadFile('attachments', `${sel.id}/${component.id}/${category}-${Date.now()}`, f)
-        const attachments = await db.addMachineAttachment(sel.id, {
-          url, type: isPdf ? 'pdf' : 'image', category, name: f.name,
-          component_id: component.id, component_name: component.name,
-          uploaded_by_name: user?.name || null,
-        })
-        setSel(prev => ({ ...prev, attachments }))
-        toast.success(`File su ${component.name}`)
-        if (isPdf) triggerReindex(sel.id)
-      } catch (err) { toast.error('Errore upload: ' + (err.message || 'riprova')) }
-      setComponentUploading(false)
-    }
-    input.click()
+    pickFiles(acceptFor(category), fs => uploadFilesToMachine(fs, category, component))
   }
 
   // Archivia sotto un componente un file gia' caricato, o lo riporta al
@@ -318,18 +316,23 @@ export default function AdminMachines({ onOpenAssistant, initialMachineId }) {
     } catch (err) { toast.error('Errore: ' + (err.message || 'riprova')) }
   }
 
-  // Toggle stella preferito su un attachment (UI cosmetic — nessun
-  // re-indexing richiesto, e' solo un flag is_favorite nel JSONB).
-  const toggleFavoriteAttachment = async (index) => {
-    if (!sel) return
-    const list = [...(sel.attachments || [])]
-    if (!list[index]) return
-    list[index] = { ...list[index], is_favorite: !list[index].is_favorite }
+  // Stella, cartella e nome di un file: cambia solo quel file (073),
+  // individuato dall'URL. Un file arrivato intanto dal telefono resta.
+  const editAttachment = async (attachment, changes, okMessage) => {
+    if (!sel || !attachment?.url) return
+    const machineId = sel.id
     try {
-      const updated = await db.updateMachine(sel.id, { attachments: list })
-      setSel(prev => ({ ...prev, ...updated }))
+      const attachments = await db.updateMachineAttachment(machineId, attachment.url, changes)
+      setSel(prev => (prev && prev.id === machineId ? { ...prev, attachments } : prev))
+      if (okMessage) toast.success(okMessage)
+      // L'indice AI etichetta i PDF con nome e cartella.
+      if (attachment.type === 'pdf' && (changes.name || changes.category)) triggerReindex(machineId)
     } catch (err) { toast.error('Errore: ' + (err.message || 'riprova')) }
   }
+  const toggleFavoriteAttachment = (attachment) => editAttachment(attachment, { is_favorite: !attachment.is_favorite })
+  const setAttachmentCategory = (attachment, category) =>
+    editAttachment(attachment, { category }, `Spostato in ${MACHINE_DOC_CATEGORY_BY_ID[category]?.label || category}`)
+  const renameAttachment = (attachment, name) => editAttachment(attachment, { name }, 'Nome aggiornato')
 
   // Promuove (o toglie) una foto del feed macchina nella Galleria Foto.
   // Passa dalla RPC perche' la voce promossa porta con se' l'origine
@@ -343,26 +346,40 @@ export default function AdminMachines({ onOpenAssistant, initialMachineId }) {
     } catch (err) { toast.error('Errore: ' + (err.message || 'riprova')) }
   }
 
-  const removeAttachment = async (index) => {
-    if (!sel) return
-    const removed = (sel.attachments || [])[index]
-    const newAttachments = (sel.attachments || []).filter((_, i) => i !== index)
+  // Toglie il file dalla scheda (073). Il file resta nell'archivio: può
+  // stare anche in un ticket, in una chat o in un intervento.
+  const removeAttachment = async (attachment) => {
+    if (!sel || !attachment?.url) return
+    const machineId = sel.id
     try {
-      const updated = await db.updateMachine(sel.id, { attachments: newAttachments })
-      setSel(prev => ({ ...prev, ...updated }))
-      // Se era un PDF, rifai l'indicizzazione
-      if (removed?.type === 'pdf') triggerReindex(sel.id)
+      const attachments = await db.removeMachineAttachment(machineId, attachment.url)
+      setSel(prev => (prev && prev.id === machineId ? { ...prev, attachments } : prev))
+      toast.success('File tolto dalla scheda')
+      if (attachment.type === 'pdf') triggerReindex(machineId)
     } catch (err) { toast.error('Errore: ' + (err.message || 'riprova')) }
   }
 
   const saveMachine = async () => {
     if (!form.name.trim()) return
     try {
-      const data = { ...form, year: form.year ? parseInt(form.year) : null, area_id: form.area_id || null, attachments, photo_url: photoUrl || null }
-      if (editing) { const updated = await db.updateMachine(editing.id, data); toast.success('Aggiornato'); if (sel?.id === editing.id) setSel(prev => ({ ...prev, ...updated })) }
-      else { await db.createMachine({ ...data, sort_order: machines.length + 1 }); toast.success('Creato') }
-      setShowForm(false); load()
-    } catch { toast.error('Errore') }
+      // I file non passano dal modulo: si caricano nella scheda, in
+      // Documentazione. Così salvare la scheda non riscrive mai l'elenco
+      // dei file (e non cancella quelli arrivati intanto dal telefono).
+      const data = { ...form, year: form.year ? parseInt(form.year) : null, area_id: form.area_id || null, photo_url: photoUrl || null }
+      if (editing) {
+        const updated = await db.updateMachine(editing.id, data)
+        toast.success('Aggiornato')
+        if (sel?.id === editing.id) setSel(prev => ({ ...prev, ...updated }))
+        setShowForm(false); load()
+      } else {
+        const created = await db.createMachine({ ...data, sort_order: machines.length + 1 })
+        toast.success('Creato: ora carica foto e documenti')
+        setShowForm(false); load()
+        // Macchina nuova: la scheda si apre su Documentazione, dove si
+        // caricano manuali, schemi e foto.
+        if (created?.id) openDetail(created, 'docs')
+      }
+    } catch (err) { toast.error('Errore: ' + (err.message || 'riprova')) }
   }
 
   const remove = async (id) => { if (!confirm('Eliminare?')) return; await db.deleteMachine(id); toast.success('Eliminato'); load(); if (sel?.id === id) setSel(null) }
@@ -579,7 +596,13 @@ export default function AdminMachines({ onOpenAssistant, initialMachineId }) {
 
   // ── Grouped machines ──
   const filtered = machines.filter(m => !search || m.name?.toLowerCase().includes(search.toLowerCase()) || m.department?.toLowerCase().includes(search.toLowerCase()))
-  const getReportsForMachine = (name) => reports.filter(r => r.machine === name)
+  // Per id, e per nome solo i ticket vecchi che l'id non ce l'hanno: una
+  // macchina rinominata si tiene le sue segnalazioni.
+  const getReportsForMachine = (m) => reports.filter(r => (r.machine_id ? r.machine_id === m.id : r.machine === m.name))
+  const incompleteCount = useMemo(
+    () => machines.filter(m => machineCompleteness(m).done < 5).length,
+    [machines]
+  )
   const hasAreas = areas.length > 0
 
   const groupedMachines = useMemo(() => {
@@ -596,132 +619,79 @@ export default function AdminMachines({ onOpenAssistant, initialMachineId }) {
     return groups
   }, [filtered, areas, search])
 
-  // ── Machine Card — Stitch mockup style ──
+  // ── Card macchina ──
+  // In alto la foto (o la macchina 3D se manca) con lo stato vero:
+  // operativa, o quante segnalazioni aperte. Sotto nome, costruttore e la
+  // riga «cosa manca»: un clic su un'icona spenta apre la scheda dove si
+  // completa. Tutta la card apre la scheda.
   const MachineCard = ({ m }) => {
-    const activeReports = getReportsForMachine(m.name).filter(isReportOpen)
+    const activeReports = getReportsForMachine(m).filter(isReportOpen)
     const active = activeReports.length
     const critical = activeReports.filter(r => r.severity === 'critica' || r.severity === 'alta').length
-    const isOperative = active === 0
     const isMoving = moveMenuId === m.id
-
-    // Progress circle: operativo = 80% verde; con segnalazioni = 100% rosso/ambra
-    const ringColor = isOperative
-      ? 'var(--color-success)'
+    const status = active === 0
+      ? { label: 'Operativa', color: 'var(--color-success)' }
       : critical > 0
-        ? 'var(--color-danger)'
-        : 'var(--color-warning)'
-    const dashArray = 251.2
-    const dashOffset = isOperative ? 50.2 : 0
-
-    const modelCode = [m.manufacturer, m.model].filter(Boolean).join(' - ') || '—'
+        ? { label: `${active} segnalazion${active === 1 ? 'e' : 'i'} · ${critical} critic${critical === 1 ? 'a' : 'he'}`, color: 'var(--color-danger)' }
+        : { label: `${active} segnalazion${active === 1 ? 'e' : 'i'}`, color: 'var(--color-warning)' }
+    const subtitle = [m.manufacturer, m.model].filter(Boolean).join(' · ')
 
     return (
       <div
-        className="rounded-xl flex flex-col overflow-hidden transition-colors relative"
+        role="button" tabIndex={0}
+        onClick={() => openDetail(m)}
+        onKeyDown={(e) => { if (e.key === 'Enter') openDetail(m) }}
+        className="rounded-2xl flex flex-col overflow-hidden relative cursor-pointer transition-all hover:-translate-y-0.5"
         style={{
           background: 'var(--color-card)',
           border: '1px solid var(--color-border)',
           boxShadow: 'var(--shadow-md)',
         }}
       >
-        <div className="p-5 flex-1">
-          {/* Title */}
-          <h3
-            className="text-base font-semibold mb-5 truncate"
-            title={m.name}
-            style={{ color: 'var(--color-text)' }}
-          >
-            {m.name}
-          </h3>
-
-          {/* Body: progress circle + photo */}
-          <div className="flex justify-between items-start gap-4">
-            {/* Left: progress circle with status */}
-            <div className="flex flex-col items-center shrink-0">
-              <div className="relative w-24 h-24 flex items-center justify-center">
-                <svg className="w-full h-full -rotate-90" viewBox="0 0 100 100" aria-hidden="true">
-                  <circle cx="50" cy="50" r="40" fill="none" stroke="var(--color-border)" strokeWidth="8" />
-                  <circle
-                    cx="50"
-                    cy="50"
-                    r="40"
-                    fill="none"
-                    stroke={ringColor}
-                    strokeWidth="8"
-                    strokeLinecap="round"
-                    strokeDasharray={dashArray}
-                    strokeDashoffset={dashOffset}
-                  />
-                </svg>
-                <div className="absolute inset-0 flex items-center justify-center text-center px-1">
-                  {isOperative ? (
-                    <span className="text-xs font-medium" style={{ color: ringColor }}>Operativo</span>
-                  ) : (
-                    <span
-                      className="text-[10px] font-medium leading-tight block"
-                      style={{ color: ringColor }}
-                    >
-                      {active} segnalazion{active === 1 ? 'e' : 'i'}
-                      {critical > 0 && <><br />{critical} critich{critical === 1 ? 'a' : 'e'}</>}
-                    </span>
-                  )}
-                </div>
-              </div>
-              <span
-                className="text-[11px] mt-3 text-center truncate w-24"
-                title={modelCode}
-                style={{ color: 'var(--color-text-muted)' }}
-              >
-                {modelCode}
-              </span>
+        {/* Foto o macchina 3D, con lo stato */}
+        <div className="relative w-full overflow-hidden"
+          style={{ height: 150, background: 'linear-gradient(160deg, var(--color-surface-2), var(--color-surface-1))' }}>
+          {m.photo_url ? (
+            <img src={m.photo_url} alt="" loading="lazy" decoding="async" className="w-full h-full object-cover" />
+          ) : (
+            <div className="w-full h-full flex flex-col items-center justify-center" style={{ gap: 4 }}>
+              <Machine3D size={92} />
+              <span className="text-[10px] uppercase tracking-wider" style={{ color: 'var(--color-text-faint)' }}>Senza foto</span>
             </div>
-
-            {/* Right: photo + category */}
-            <div className="flex flex-col items-center flex-1 min-w-0">
-              <div
-                className="rounded-lg p-2 mb-2 w-full flex justify-center h-24 items-center shadow-inner"
-                style={{ background: 'var(--color-surface-2)' }}
-              >
-                {m.photo_url ? (
-                  <img
-                    src={m.photo_url}
-                    alt={m.name}
-                    className="max-h-full object-contain"
-                  />
-                ) : (
-                  <Cog size={40} style={{ color: '#94a3b8' }} />
-                )}
-              </div>
-              {m.department && (
-                <div
-                  className="text-[11px] mt-1 truncate w-full text-center"
-                  style={{ color: 'var(--color-text-muted)' }}
-                >
-                  {m.department}
-                </div>
-              )}
-            </div>
-          </div>
+          )}
+          <span className="absolute flex items-center text-[11px] font-semibold rounded-full shadow-lg"
+            style={{ top: 10, left: 10, gap: 6, padding: '4px 10px', background: 'rgba(10,12,16,0.82)', color: status.color, border: `1px solid ${status.color}` }}>
+            <span className="w-1.5 h-1.5 rounded-full" style={{ background: status.color }} />
+            {status.label}
+          </span>
         </div>
 
-        {/* Action bar: Sposta | Scheda */}
-        <div
-          className="grid grid-cols-2"
-          style={{
-            borderTop: '1px solid var(--color-border)',
-            background: 'rgba(0, 0, 0, 0.15)',
-          }}
-        >
-          {/* Sposta — apre dropdown per cambio area se ci sono aree; altrimenti disabled */}
+        {/* Nome, costruttore, cosa manca */}
+        <div className="flex flex-col flex-1" style={{ padding: '12px 14px 12px', gap: 8 }}>
+          <div className="min-w-0">
+            <h3 className="text-[15px] font-semibold truncate" title={m.name} style={{ color: 'var(--color-text)' }}>
+              {m.name}
+            </h3>
+            <p className="text-[11px] truncate" style={{ color: 'var(--color-text-muted)', marginTop: 2 }}
+              title={[subtitle, m.department].filter(Boolean).join(' · ')}>
+              {subtitle || 'Costruttore e modello da completare'}
+              {m.department && <span style={{ color: 'var(--color-text-faint)' }}> · {m.department}</span>}
+            </p>
+          </div>
+          <CompletenessRow machine={m} size={26}
+            onItemClick={(item) => (item.folder ? openDetail(m, 'docs', item.folder) : openEdit(m))} />
+        </div>
+
+        {/* Sposta | Scheda */}
+        <div className="grid grid-cols-2"
+          style={{ borderTop: '1px solid var(--color-border)', background: 'rgba(0, 0, 0, 0.12)' }}>
           <div className="relative">
             <button
-              onClick={(e) => {
-                e.stopPropagation()
-                if (hasAreas) setMoveMenuId(isMoving ? null : m.id)
-              }}
+              onClick={(e) => { e.stopPropagation(); if (hasAreas) setMoveMenuId(isMoving ? null : m.id) }}
               disabled={!hasAreas}
-              className="w-full py-3 text-sm transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+              className="w-full text-sm transition-colors hover:bg-white/5 disabled:opacity-40 disabled:cursor-not-allowed"
               style={{
+                padding: '10px 0',
                 color: isMoving ? 'var(--color-primary)' : 'var(--color-text-muted)',
                 borderRight: '1px solid var(--color-border)',
               }}
@@ -730,40 +700,26 @@ export default function AdminMachines({ onOpenAssistant, initialMachineId }) {
             </button>
             {isMoving && (
               <div
-                className="absolute bottom-full left-0 mb-2 rounded-xl shadow-2xl py-2 min-w-[200px] z-50 animate-fade-in"
-                style={{
-                  background: 'var(--color-surface-1)',
-                  border: '1px solid var(--color-border)',
-                }}
+                className="absolute bottom-full left-0 rounded-xl shadow-2xl min-w-[200px] z-50 animate-fade-in"
+                style={{ marginBottom: 8, padding: '8px 0', background: 'var(--color-surface-1)', border: '1px solid var(--color-border)' }}
                 onClick={(e) => e.stopPropagation()}
               >
-                <p
-                  className="px-3 py-1 text-[10px] uppercase tracking-wider font-semibold"
-                  style={{ color: 'var(--color-text-muted)' }}
-                >
+                <p className="text-[10px] uppercase tracking-wider font-semibold"
+                  style={{ padding: '4px 12px', color: 'var(--color-text-muted)' }}>
                   Sposta in...
                 </p>
                 {areas.filter(a => a.id !== m.area_id).map(a => (
-                  <button
-                    key={a.id}
-                    onClick={() => moveMachineToArea(m, a.id)}
-                    className="flex items-center gap-2.5 w-full px-3 py-2.5 text-sm text-left transition-colors hover:bg-white/5"
-                    style={{ color: 'var(--color-text-secondary)' }}
-                  >
+                  <button key={a.id} onClick={() => moveMachineToArea(m, a.id)}
+                    className="flex items-center w-full text-sm text-left transition-colors hover:bg-white/5"
+                    style={{ gap: 10, padding: '9px 12px', color: 'var(--color-text-secondary)' }}>
                     <div className="w-3 h-3 rounded-full shrink-0" style={{ background: a.color }} />
                     {a.name}
                   </button>
                 ))}
                 {m.area_id && (
-                  <button
-                    onClick={() => moveMachineToArea(m, null)}
-                    className="flex items-center gap-2.5 w-full px-3 py-2.5 text-sm text-left transition-colors hover:bg-white/5"
-                    style={{
-                      color: 'var(--color-text-muted)',
-                      borderTop: '1px solid var(--color-border)',
-                      marginTop: 4,
-                    }}
-                  >
+                  <button onClick={() => moveMachineToArea(m, null)}
+                    className="flex items-center w-full text-sm text-left transition-colors hover:bg-white/5"
+                    style={{ gap: 10, padding: '9px 12px', color: 'var(--color-text-muted)', borderTop: '1px solid var(--color-border)', marginTop: 4 }}>
                     <div className="w-3 h-3 rounded-full shrink-0 bg-gray-500/50" />
                     Non assegnata
                   </button>
@@ -771,88 +727,69 @@ export default function AdminMachines({ onOpenAssistant, initialMachineId }) {
               </div>
             )}
           </div>
-
-          {/* Scheda — apre detail sheet (edit/QR/delete sono lì dentro) */}
           <button
-            onClick={(e) => {
-              e.stopPropagation()
-              openDetail(m)
-            }}
-            className="py-3 text-sm transition-colors hover:bg-white/5"
-            style={{ color: 'var(--color-text-muted)' }}
+            onClick={(e) => { e.stopPropagation(); openDetail(m) }}
+            className="text-sm font-medium transition-colors hover:bg-white/5"
+            style={{ padding: '10px 0', color: 'var(--color-primary)' }}
           >
-            Scheda
+            Apri scheda
           </button>
         </div>
       </div>
     )
   }
 
-  // Toolbar Stitch style: search con filtro integrato, ordina, mappa, aree, nuovo
+  // Barra: ricerca, mappa (se l'org ha la planimetria), aree, nuovo.
+  // Niente tasti «presto»: c'è solo quello che funziona.
   const toolbar = (
-    <div className="flex items-center gap-3 flex-wrap">
-      {/* Search with integrated filter */}
+    <div className="flex items-center flex-wrap" style={{ gap: 10 }}>
       <div className="relative">
-        <Search
-          size={16}
-          className="absolute left-3 top-1/2 -translate-y-1/2"
-          style={{ color: 'var(--color-text-muted)' }}
-        />
+        <Search size={16} className="absolute top-1/2 -translate-y-1/2"
+          style={{ left: 12, color: 'var(--color-text-muted)' }} />
         <input
           type="text"
-          placeholder="Ricerca"
+          placeholder="Cerca macchina o reparto"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          className="pl-9 pr-12 py-2 text-sm rounded-lg w-64 focus:outline-none transition-colors"
+          className="text-sm rounded-lg w-64 focus:outline-none transition-colors"
           style={{
+            padding: '8px 32px 8px 36px',
             background: 'var(--color-sidebar-bg)',
             border: '1px solid var(--color-border)',
             color: 'var(--color-text)',
           }}
         />
-        <button
-          aria-label="Filtri avanzati"
-          className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded w-7 h-7 flex items-center justify-center transition-colors"
-          style={{ background: 'var(--color-primary)', color: '#fff' }}
-          title="Filtri (presto)"
-        >
-          <SlidersHorizontal size={13} />
-        </button>
+        {search && (
+          <button aria-label="Cancella ricerca" onClick={() => setSearch('')}
+            className="absolute top-1/2 -translate-y-1/2 rounded"
+            style={{ right: 8, padding: 2, color: 'var(--color-text-muted)' }}>
+            <X size={14} />
+          </button>
+        )}
       </div>
 
-      {/* Sort */}
-      <button
-        aria-label="Ordina"
-        title="Ordina (presto)"
-        className="press-scale rounded-lg w-10 h-10 flex items-center justify-center transition-colors"
-        style={{
-          background: 'var(--color-sidebar-bg)',
-          border: '1px solid var(--color-border)',
-          color: 'var(--color-text-muted)',
-        }}
-      >
-        <ArrowUpDown size={16} />
-      </button>
+      {hasPlantMap(user?.org_id) && (
+        <button
+          onClick={() => navigate('plant-map')}
+          title="Apri la mappa dell'impianto"
+          className="press-scale rounded-lg flex items-center text-sm transition-colors"
+          style={{
+            gap: 8, padding: '8px 14px',
+            background: 'var(--color-sidebar-bg)',
+            border: '1px solid var(--color-border)',
+            color: 'var(--color-text)',
+          }}
+        >
+          <Map size={14} />
+          <span>Mappa</span>
+        </button>
+      )}
 
-      {/* Map view */}
-      <button
-        aria-label="Vista mappa"
-        title="Vista mappa (presto)"
-        className="press-scale rounded-lg w-10 h-10 flex items-center justify-center transition-colors"
-        style={{
-          background: 'var(--color-sidebar-bg)',
-          border: '1px solid var(--color-border)',
-          color: 'var(--color-text-muted)',
-        }}
-      >
-        <Map size={16} />
-      </button>
-
-      {/* Aree */}
       <button
         onClick={() => setShowAreaManager(true)}
-        className="press-scale rounded-lg px-4 py-2 flex items-center gap-2 text-sm transition-colors"
+        className="press-scale rounded-lg flex items-center text-sm transition-colors"
         style={{
+          gap: 8, padding: '8px 14px',
           background: 'var(--color-sidebar-bg)',
           border: '1px solid var(--color-border)',
           color: 'var(--color-text)',
@@ -860,17 +797,15 @@ export default function AdminMachines({ onOpenAssistant, initialMachineId }) {
       >
         <MapPin size={14} />
         <span>Aree</span>
-        <ChevronDown size={12} style={{ color: 'var(--color-text-muted)' }} />
       </button>
 
-      {/* Nuovo */}
       <button
         onClick={openNew}
-        className="press-scale rounded-lg px-6 py-2 text-sm font-medium text-white transition-colors"
-        style={{ background: 'var(--color-primary)' }}
+        className="press-scale rounded-lg text-sm font-medium text-white transition-colors"
+        style={{ padding: '8px 20px', background: 'var(--color-primary)' }}
       >
-        <span className="flex items-center gap-2">
-          <Plus size={16} /> Nuovo
+        <span className="flex items-center" style={{ gap: 8 }}>
+          <Plus size={16} /> Nuova macchina
         </span>
       </button>
     </div>
@@ -880,7 +815,7 @@ export default function AdminMachines({ onOpenAssistant, initialMachineId }) {
     <div className="animate-fade-in" onClick={() => setMoveMenuId(null)}>
       <PageHeader
         title={NAV_ITEM.label}
-        description={`${NAV_ITEM.desc} · ${filtered.length} macchinari`}
+        description={`${NAV_ITEM.desc} · ${filtered.length} macchinari${incompleteCount > 0 ? ` · ${incompleteCount} schede da completare` : ''}`}
         actions={toolbar}
       />
 
@@ -892,28 +827,28 @@ export default function AdminMachines({ onOpenAssistant, initialMachineId }) {
         <EmptyState icon="⚙️" title="Nessun macchinario" subtitle="Aggiungi i macchinari" />
       ) : hasAreas ? (
         /* ═══ GROUPED BY AREA — PREMIUM ═══ */
-        <div className="space-y-8">
+        <div className="flex flex-col" style={{ gap: 28 }}>
           {groupedMachines.map(({ area, machines: areaMachines }) => {
             const areaId = area?.id || '__unassigned'
             const isCollapsed = collapsedAreas[areaId]
             const areaColor = area?.color || '#6b7280'
-            const areaActive = areaMachines.reduce((sum, m) => sum + getReportsForMachine(m.name).filter(isReportOpen).length, 0)
+            const areaActive = areaMachines.reduce((sum, m) => sum + getReportsForMachine(m).filter(isReportOpen).length, 0)
             return (
               <div key={areaId}>
                 {/* ── Area Header Premium ── */}
                 <button onClick={() => toggleArea(areaId)}
-                  className="flex items-center gap-4 w-full px-5 py-4 rounded-2xl border border-token/30 hover:border-token/60 transition-all duration-300 mb-4 group/area"
-                  style={{ background: `linear-gradient(135deg, ${areaColor}08, transparent 60%)` }}>
+                  className="flex items-center gap-4 w-full rounded-2xl border border-token/30 hover:border-token/60 transition-all duration-300 group/area"
+                  style={{ padding: '14px 20px', marginBottom: 14, background: `linear-gradient(135deg, ${areaColor}14, transparent 60%)` }}>
                   <div className="w-5 h-5 rounded-full shrink-0 ring-2 ring-white/10" style={{ background: areaColor, boxShadow: `0 0 16px ${areaColor}40` }} />
                   <div className="flex-1 text-left">
                     <span className="text-base font-bold text-themed">{area?.name || 'Non assegnate'}</span>
                   </div>
                   <div className="flex items-center gap-3">
-                    <span className="text-xs font-medium text-faint bg-surface-2 px-2.5 py-1 rounded-lg">
+                    <span className="text-xs font-medium text-faint bg-surface-2 rounded-lg" style={{ padding: '4px 10px' }}>
                       {areaMachines.length} macchinar{areaMachines.length === 1 ? 'io' : 'i'}
                     </span>
                     {areaActive > 0 && (
-                      <span className="text-[11px] font-bold px-2 py-1 rounded-lg bg-amber-500/10 text-amber-400">
+                      <span className="text-[11px] font-bold rounded-lg bg-amber-500/10 text-amber-400" style={{ padding: '4px 8px' }}>
                         {areaActive} segnalaz.
                       </span>
                     )}
@@ -924,15 +859,15 @@ export default function AdminMachines({ onOpenAssistant, initialMachineId }) {
                 {/* ── Machines Grid ── */}
                 {!isCollapsed && (
                   areaMachines.length === 0 ? (
-                    <div className="text-center py-10 rounded-xl border border-dashed border-token/20">
-                      <Cog size={32} className="mx-auto text-faint/20 mb-2" />
+                    <div className="flex flex-col items-center rounded-xl border border-dashed border-token/20" style={{ padding: '28px 0', gap: 6 }}>
+                      <Cog size={32} className="text-faint/20" />
                       <p className="text-xs text-faint">Nessun macchinario in quest'area</p>
                     </div>
                   ) : (
-                    <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-5 stagger-enter"
-                      style={{ paddingLeft: 8, borderLeft: `3px solid ${areaColor}20` }}>
-                      {areaMachines.map((m, idx) => (
-                        <MachineCard key={m.id} m={m} idx={idx} totalInArea={areaMachines.length}  />
+                    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-5 stagger-enter"
+                      style={{ paddingLeft: 12, borderLeft: `3px solid ${areaColor}30` }}>
+                      {areaMachines.map(m => (
+                        <MachineCard key={m.id} m={m} />
                       ))}
                     </div>
                   )
@@ -943,9 +878,9 @@ export default function AdminMachines({ onOpenAssistant, initialMachineId }) {
         </div>
       ) : (
         /* ═══ FLAT VIEW (no areas) ═══ */
-        <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-5 stagger-enter">
-          {filtered.map((m, i) => (
-            <MachineCard key={m.id} m={m} idx={i} totalInArea={filtered.length} areaId={null} />
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-5 stagger-enter">
+          {filtered.map(m => (
+            <MachineCard key={m.id} m={m} />
           ))}
         </div>
       )}
@@ -953,6 +888,8 @@ export default function AdminMachines({ onOpenAssistant, initialMachineId }) {
       {/* Detail Sheet */}
       {sel && (
         <MachineDetailSheet
+          key={sel.id}
+          initialDocsFolder={initialDocsFolder}
           sel={sel} qrDataUrl={qrDataUrl} plans={plans} logs={logs}
           planLastLogs={planLastLogs} reports={reports}
           components={components}
@@ -964,7 +901,9 @@ export default function AdminMachines({ onOpenAssistant, initialMachineId }) {
           onOpenComponentForm={openComponentForm} onDeleteComponent={deleteComponent}
           onUploadComponentFile={uploadComponentFile} onSetAttachmentComponent={setAttachmentComponent}
           componentUploading={componentUploading}
-          onUploadToMachine={uploadToMachine} onUploadFileToMachine={uploadFileToMachine} onRemoveAttachment={removeAttachment} onToggleFavoriteAttachment={toggleFavoriteAttachment} onSaveField={updateMachineField} onToggleMachineMedia={toggleMachineMedia}
+          onUploadToMachine={uploadToMachine} onUploadFilesToMachine={uploadFilesToMachine} onRemoveAttachment={removeAttachment} onToggleFavoriteAttachment={toggleFavoriteAttachment}
+          onSetAttachmentCategory={setAttachmentCategory} onRenameAttachment={renameAttachment} uploadProgress={uploadProgress}
+          onSaveField={updateMachineField} onToggleMachineMedia={toggleMachineMedia}
           onOpenAssistant={onOpenAssistant ? () => { const id = sel?.id; setSel(null); onOpenAssistant(id) } : undefined}
           reindexing={reindexing}
         />
@@ -998,9 +937,8 @@ export default function AdminMachines({ onOpenAssistant, initialMachineId }) {
       <MachineFormModal
         open={showForm} onClose={() => setShowForm(false)} editing={editing}
         form={form} setForm={setForm} photoUrl={photoUrl} setPhotoUrl={setPhotoUrl}
-        attachments={attachments} setAttachments={setAttachments}
         areas={areas}
-        onSave={saveMachine} onUploadPhoto={uploadPhoto} onAddAttachment={addAttachment}
+        onSave={saveMachine} onUploadPhoto={uploadPhoto}
       />
 
       <AreaManagerModal

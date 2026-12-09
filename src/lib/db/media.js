@@ -13,6 +13,31 @@
 import { supabase } from './_client'
 import { KEYS, getStore, setStore } from './_demoStore'
 
+// Ripiego per un database senza la 073: rilegge l'elenco dei file
+// subito prima di scrivere, invece di usare quello sullo schermo. Lascia
+// una finestra di pochi millisecondi, non di minuti.
+async function editAttachmentsNow(machineId, edit) {
+  const { data: row, error } = await supabase.from('machines')
+    .select('attachments').eq('id', machineId).single()
+  if (error) throw error
+  const next = edit(row?.attachments || [])
+  const { data, error: upErr } = await supabase.from('machines')
+    .update({ attachments: next }).eq('id', machineId).select('attachments').maybeSingle()
+  if (upErr) throw upErr
+  if (!data) throw new Error('Permessi insufficienti: i file della macchina li modificano tecnici e admin')
+  return data.attachments || []
+}
+
+function editDemoAttachments(machineId, edit) {
+  const list = getStore(KEYS.machines)
+  const idx = list.findIndex(m => m.id === machineId)
+  if (idx === -1) throw new Error('Macchinario non trovato')
+  const next = edit(list[idx].attachments || [])
+  list[idx] = { ...list[idx], attachments: next }
+  setStore(KEYS.machines, list)
+  return next
+}
+
 // Solo foto e video: la galleria è visiva, i vocali restano in chat.
 const VISUAL_TYPES = ['photo', 'image', 'video']
 
@@ -288,6 +313,39 @@ export const media = {
     list[idx] = { ...list[idx], attachments: next }
     setStore(KEYS.machines, list)
     return next
+  },
+
+  // Stella, cartella o nome di un file della macchina (migration 073).
+  // `changes` porta solo le chiavi da cambiare: { is_favorite, category, name }.
+  // Il server cambia solo il file con quell'URL, partendo dall'elenco del
+  // momento: una foto arrivata dal telefono intanto non si perde.
+  // Ritorna la lista attachments aggiornata.
+  async updateMachineAttachment(machineId, url, changes) {
+    if (supabase) {
+      const { data, error } = await supabase.rpc('update_machine_attachment', {
+        _machine_id: machineId, _url: url, _changes: changes,
+      })
+      if (!error) return data || []
+      if (error.code !== 'PGRST202') throw error
+      // Prima della 073: stessa modifica, sull'elenco riletto adesso.
+      return editAttachmentsNow(machineId, list => list.map(a => (a.url === url ? { ...a, ...changes } : a)))
+    }
+    return editDemoAttachments(machineId, list => list.map(a => (a.url === url ? { ...a, ...changes } : a)))
+  },
+
+  // Toglie un file dalla scheda della macchina (migration 073). Il file
+  // resta nell'archivio: può stare anche in un ticket, una chat o un
+  // intervento. Ritorna la lista attachments aggiornata.
+  async removeMachineAttachment(machineId, url) {
+    if (supabase) {
+      const { data, error } = await supabase.rpc('remove_machine_attachment', {
+        _machine_id: machineId, _url: url,
+      })
+      if (!error) return data || []
+      if (error.code !== 'PGRST202') throw error
+      return editAttachmentsNow(machineId, list => list.filter(a => a.url !== url))
+    }
+    return editDemoAttachments(machineId, list => list.filter(a => a.url !== url))
   },
 
   // Archivia un file già caricato sotto un componente della macchina,

@@ -239,7 +239,7 @@ function ComponentDetail({
               <Icon size={11} className="shrink-0" style={{ color: 'var(--color-text-faint)' }} />
               <span className="text-[10px] uppercase tracking-wider shrink-0"
                 style={{ fontFamily: F_MONO, color: 'var(--color-text-faint)' }}>{label}</span>
-              <span className="text-[12px] font-medium truncate ml-auto" style={{ color: 'var(--color-text)' }}>{value}</span>
+              <span className="text-[12px] font-medium truncate ml-auto!" style={{ color: 'var(--color-text)' }}>{value}</span>
             </div>
           ))}
         </div>
@@ -425,9 +425,9 @@ export default function MachineComponentsTab({
           {newButton}
         </div>
         <div className="text-center" style={{ padding: '56px 16px' }}>
-          <Package size={48} className="mx-auto text-faint opacity-15" style={{ marginBottom: 12 }} />
+          <Package size={48} className="mx-auto! text-faint opacity-15" style={{ marginBottom: 12 }} />
           <p className="text-sm text-faint">Nessun componente registrato</p>
-          <p className="text-xs text-faint max-w-md mx-auto leading-relaxed" style={{ marginTop: 6 }}>
+          <p className="text-xs text-faint max-w-md mx-auto! leading-relaxed" style={{ marginTop: 6 }}>
             Registra qui pompe, motori, quadri: ognuno con la sua matricola e i suoi
             documenti, senza doverlo creare come macchinario a sé. I file restano
             anche nella galleria e nelle cartelle di questo macchinario.
@@ -480,8 +480,8 @@ export default function MachineComponentsTab({
               onUpload={onUploadComponentFile}
               onAttach={(a, c) => onSetAttachmentComponent?.(a, c)}
               onDetach={(a) => onSetAttachmentComponent?.(a, null)}
-              onRemoveFile={(index, a) => {
-                if (confirm(`Eliminare "${a.name}"?`)) onRemoveAttachment?.(index)
+              onRemoveFile={(_index, a) => {
+                if (confirm(`Togliere "${a.name}" dalla scheda?`)) onRemoveAttachment?.(a)
               }}
               onOpenReport={onOpenReport}
             />
