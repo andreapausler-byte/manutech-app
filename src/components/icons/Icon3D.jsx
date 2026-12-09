@@ -8,8 +8,9 @@
  * Si usano dove c'è spazio e il disegno si vede: tasti grandi (azioni di un
  * pezzo), righe del foglio «Cosa carichi?» e righe dei documenti, dove la
  * cartella si riconosce prima di leggere il nome. In console (v5.45): le
- * cartelle della Documentazione, la macchina senza foto e la riga «cosa
- * manca» delle schede. Nelle barre e nei tasti
+ * cartelle della Documentazione e la riga «cosa manca» delle schede. La
+ * macchina senza foto, dalla v5.46, è un disegno tecnico del suo tipo
+ * (MachineKindIcon), più sobrio. Nelle barre e nei tasti
  * piccoli restano le icone piene (Pictograms), che seguono il colore.
  *
  * I componenti qui sotto hanno la firma delle icone Lucide (size,
