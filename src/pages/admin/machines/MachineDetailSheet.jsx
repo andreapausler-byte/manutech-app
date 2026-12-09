@@ -20,7 +20,9 @@ import ComponentPill from '../../../components/machines/ComponentPill'
 import LogAttachmentsList from '../../../components/machines/LogAttachmentsList'
 import { getLogRecord } from '../../../lib/maintenanceLog'
 import { planDaysLeft, dueLabel } from '../../../lib/maintenanceStatus'
-import { CategoryIcon3D, Machine3D } from '../../../components/icons/Icon3D'
+import { CategoryIcon3D } from '../../../components/icons/Icon3D'
+import MachineKindIcon from '../../../components/icons/MachineKindIcon'
+import { machineCover } from '../../../lib/machineVisual'
 import { MACHINE_DOC_CATEGORIES } from '../../../lib/machineDocCategories'
 import CompletenessRow from './CompletenessRow'
 
@@ -668,6 +670,8 @@ export default function MachineDetailSheet({
   reindexing = false,
 }) {
   const navigate = useV6Navigate()
+  // La foto della scheda, se no la prima della Galleria (v5.46)
+  const cover = machineCover(sel)
   const machineReports = useMemo(() =>
     // Per id; per nome solo i ticket vecchi senza id (una macchina
     // rinominata si tiene le sue segnalazioni).
@@ -798,13 +802,13 @@ export default function MachineDetailSheet({
 
             {/* Foto */}
             <div className="relative rounded-2xl overflow-hidden border border-token aspect-[4/3] shadow-lg">
-              {sel.photo_url ? (
-                <img src={sel.photo_url} alt="" className="w-full h-full object-cover" />
+              {cover ? (
+                <img src={cover} alt="" className="w-full h-full object-cover" />
               ) : (
                 <button onClick={() => onEdit(sel)}
                   className="w-full h-full flex flex-col items-center justify-center text-faint hover:text-violet-400 transition-all"
                   style={{ gap: 6, background: 'linear-gradient(160deg, var(--color-surface-2), var(--color-surface-1))' }}>
-                  <Machine3D size={84} />
+                  <MachineKindIcon machine={sel} size={120} />
                   <span className="text-xs flex items-center" style={{ gap: 4 }}><Camera size={12} /> Aggiungi foto</span>
                 </button>
               )}

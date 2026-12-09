@@ -25,7 +25,8 @@ import ComponentFormModal from './machines/ComponentFormModal'
 import AreaManagerModal from './machines/AreaManagerModal'
 import RegistryReviewPanel from './machines/RegistryReviewPanel'
 import CompletenessRow from './machines/CompletenessRow'
-import { Machine3D } from '../../components/icons/Icon3D'
+import MachineKindIcon from '../../components/icons/MachineKindIcon'
+import { machineCover, machineKind } from '../../lib/machineVisual'
 import { machineCompleteness } from '../../lib/machineCompleteness'
 import { buildNameplate } from '../../lib/nameplate'
 import { MACHINE_DOC_CATEGORY_BY_ID } from '../../lib/machineDocCategories'
@@ -635,6 +636,8 @@ export default function AdminMachines({ onOpenAssistant, initialMachineId }) {
         ? { label: `${active} segnalazion${active === 1 ? 'e' : 'i'} · ${critical} critic${critical === 1 ? 'a' : 'he'}`, color: 'var(--color-danger)' }
         : { label: `${active} segnalazion${active === 1 ? 'e' : 'i'}`, color: 'var(--color-warning)' }
     const subtitle = [m.manufacturer, m.model].filter(Boolean).join(' · ')
+    const cover = machineCover(m)
+    const kind = cover ? null : machineKind(m)
 
     return (
       <div
@@ -651,12 +654,14 @@ export default function AdminMachines({ onOpenAssistant, initialMachineId }) {
         {/* Foto o macchina 3D, con lo stato */}
         <div className="relative w-full overflow-hidden"
           style={{ height: 150, background: 'linear-gradient(160deg, var(--color-surface-2), var(--color-surface-1))' }}>
-          {m.photo_url ? (
-            <img src={m.photo_url} alt="" loading="lazy" decoding="async" className="w-full h-full object-cover" />
+          {cover ? (
+            <img src={cover} alt="" loading="lazy" decoding="async" className="w-full h-full object-cover" />
           ) : (
-            <div className="w-full h-full flex flex-col items-center justify-center" style={{ gap: 4 }}>
-              <Machine3D size={92} />
-              <span className="text-[10px] uppercase tracking-wider" style={{ color: 'var(--color-text-faint)' }}>Senza foto</span>
+            <div className="w-full h-full flex flex-col items-center justify-center" style={{ gap: 2, paddingTop: 14 }}>
+              <MachineKindIcon machine={m} size={104} />
+              <span className="font-mono text-[9px] uppercase tracking-[0.14em]" style={{ color: 'var(--color-text-faint)' }}>
+                {kind ? `${kind.label} · senza foto` : 'Senza foto'}
+              </span>
             </div>
           )}
           <span className="absolute flex items-center text-[11px] font-semibold rounded-full shadow-lg"

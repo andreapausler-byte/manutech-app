@@ -6,6 +6,24 @@ Il formato segue [Keep a Changelog](https://keepachangelog.com/it/1.1.0/) e il v
 
 ---
 
+## [Unreleased] — v5.46 — Macchine senza foto: il disegno del loro tipo
+
+Nessuna migration.
+
+### Changed
+- **In console, una macchina senza foto mostra il disegno tecnico del suo tipo**, a linee come un disegno CAD e nel colore del tema, con il tipo scritto sotto («Serbatoio · senza foto»). Prima era la stessa macchina generica per tutte. Vale per la card dell'elenco e per la scheda.
+- I tipi sono 16: serbatoio, tino/sala cottura, imbottigliamento, fusti, fine linea, nastri, compressore, gruppo frigo, scambiatore, vapore, pompa, centrifuga, acqua, chimica, muletto, antincendio; più la macchina generica quando il nome non dice niente (oggi CarboBlender e Molino).
+- Il tipo si capisce dal nome, poi da modello e costruttore: «FV 14» e «BBT 18» → serbatoio, «Tino Filtro (Lauter Tun)» → sala cottura, «Piastra BBT» e «Flash Pastorizzatore KEG» → scambiatore, «Jungheinrich» → muletto. Sulle 60 macchine del 9/12 il tipo è riconosciuto per 58; delle 15 senza foto, 12 mostrano il disegno e 3 la foto della Galleria.
+- **Se manca la foto della scheda ma c'è una foto in Galleria, si usa quella** (la preferita, se c'è): oggi Depuratore, Impianto Glicole e Tino ammortamento passano da disegno a foto vera.
+- Il disegno volutamente non sembra una foto: la foto vera della macchina resta da caricare, e la riga «cosa manca» lo dice ancora.
+
+### Note tecniche
+- `src/lib/machineVisual.js`: `MACHINE_KINDS` (regole in ordine, vince la prima), `machineKind(machine)`, `machineCover(machine)`.
+- `src/components/icons/MachineKindIcon.jsx`: il disegno come `mask-image`, colore di serie `var(--color-primary)`.
+- `src/assets/machineKinds/*.webp`: 17 maschere 256 px (circa 240 KB in tutto, caricate solo quando servono), generate con Higgsfield come linee bianche su nero, ingrossate di 2 px e convertite in trasparenza.
+
+---
+
 ## [Unreleased] — v5.45 — Macchinari in console: file che non si perdono, schede che dicono cosa manca
 
 Migration 073 (`docs/MIGRATION-073.md`). Senza la 073 la console funziona lo stesso (ripiego che rilegge la scheda prima di scrivere), ma due modifiche nello stesso istante possono ancora pestarsi.
