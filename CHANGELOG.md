@@ -6,6 +6,28 @@ Il formato segue [Keep a Changelog](https://keepachangelog.com/it/1.1.0/) e il v
 
 ---
 
+## [Unreleased] — v5.48 — Claude registra gli interventi eseguiti (MCP `log_maintenance`)
+
+Nessuna migration. Cambia solo la Edge Function `mcp`: va pubblicata (il merge su `master` la pubblica da solo, workflow *Deploy Supabase Edge Functions*).
+
+### Added
+- **`log_maintenance`: Claude registra un intervento già fatto**, come «Registra» e «Fatto — Registra» nell'app. Con il piano (`plan_id`) è programmato, il titolo è il nome del piano e la scadenza riparte da quel giorno; senza piano è straordinario e serve il titolo. Accetta pezzo (di serie quello del piano), segnalazione collegata (id o codice TK-…), durata, ricambi, ditta esterna con numero del foglio di lavoro, e i documenti della macchina da collegare (`document_ids`: l'URL restituito da `upload_document`), nel formato `media` dell'app (`{ type: 'pdf' | 'photo', url, name }`).
+- **Il caso per cui serve**: la ditta lascia i fogli di lavoro in PDF. Claude carica ogni PDF nella cartella Ditta Esterna (`upload_document`, `intervento_esterno`) e poi registra l'intervento con `document_ids`, `contractor_name` («Proservice») e `contractor_reference` («FdL 487»). La risposta dà id dell'intervento, macchina, piano, nuova scadenza e documenti collegati.
+- Regole: tecnici e admin soltanto (come la RPC `create_maintenance_log`; l'operatore non vede lo strumento); org e autore dal token, mai dai parametri; piano, pezzo, segnalazione e documenti della stessa macchina e della stessa org; niente date future; una data senza ora vale mezzogiorno italiano (in UTC non slitta al giorno prima), un'ora senza fuso è ora italiana; doppione rifiutato se lo stesso piano (o, senza piano, lo stesso titolo) è già registrato su quella macchina quel giorno, salvo `allow_duplicate`.
+- Effetti collaterali come nell'app, né più né meno: con un piano, il piano preso in carico torna «da eseguire» e parte la notifica «Manutenzione registrata» a tutta l'org (push ed email agli admin secondo le preferenze); con un PDF collegato, la biblioteca della macchina si reindicizza (`ingest-knowledge`). La segnalazione collegata non cambia stato (in MCP le segnalazioni sono in sola lettura). Nessun ManuCoin: l'app non ne dà per un intervento registrato.
+
+### Changed
+- `list_maintenance_history` restituisce anche l'id dell'intervento, `ditta`, `rif_ditta`, chi l'ha registrato (per le ditte esterne) e i documenti collegati con il link.
+- `upload_document` restituisce `document_id` (l'URL: un documento della macchina non ha altro id) e, per la cartella Ditta Esterna, il passo successivo.
+- Istruzioni del server: il flusso ditta esterna (prima il PDF, poi l'intervento), «trova il piano giusto prima di registrare», «un intervento per attività, uno alla volta». `get_me` dice se si possono registrare interventi.
+
+### Note tecniche
+- `supabase/functions/mcp/lib.ts`: `parsePerformedAt`, `romeTime`, `romeDate`, `romeDayBounds`, `findDuplicateLog`, `logMediaFromDocuments`, `logDocuments`, `isPdfMedia` (stessa regola di `src/lib/logMedia.js`).
+- `log_maintenance` aspetta la reindicizzazione fino a 25 s prima di rispondere, poi la lascia finire da sola (`EdgeRuntime.waitUntil`): due interventi registrati di fila sulla stessa macchina non la fanno girare in parallelo (`ingest-knowledge` cancella e riscrive i pezzi della macchina, due giri insieme li duplicherebbero).
+- Test: `supabase/functions/mcp/server.test.ts`, lo strumento chiamato attraverso il vero handler MCP con un Supabase finto in memoria (RLS per org, RPC, notifiche, `ingest-knowledge`): il caso Proservice del 9/12 (7 interventi su 3 gruppi frigo), doppioni, appartenenza a macchina e org, permessi, storico. Più i casi di data in `lib.test.ts`. 25 test, `deno test supabase/functions/mcp/`.
+
+---
+
 ## [Unreleased] — v5.47 — Icone della console: tasti chiari
 
 Nessuna migration.
