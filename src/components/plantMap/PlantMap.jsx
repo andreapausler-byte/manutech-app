@@ -18,6 +18,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Plus, Minus, Maximize2, Layers, Search, RefreshCw, MapPin, Undo2, Eraser, SquarePlus, SquareMinus } from 'lucide-react'
 import { useToast } from '../../hooks/useToast'
 import { formatTime } from '../../lib/constants'
+import { compareMachineNames } from '../../lib/machineOrder'
 import { getTrafficLight } from '../../lib/maintenanceStatus'
 import { machineMapPosition, isMapOpenReport, mapStatus } from '../../lib/plantMap'
 import { AREA_MAP_COLORS, areaMapColor, buildMapAreas, keepOrPlaceLabel, pointInShape, rectInView } from '../../lib/plantMap/areas'
@@ -184,7 +185,7 @@ export default function PlantMap({
     estimated: i.pos.estimated, status: i.status, openCount: i.openReports.length,
   })), [infos])
 
-  const unplaced = useMemo(() => infos.filter(i => !i.pos).sort((a, b) => a.name.localeCompare(b.name)), [infos])
+  const unplaced = useMemo(() => infos.filter(i => !i.pos).sort((a, b) => compareMachineNames(a.name, b.name)), [infos])
   const selInfo = sel?.kind === 'm' ? infos.find(i => i.id === sel.id) : null
 
   // ── navigazione ────────────────────────────────────────────────────

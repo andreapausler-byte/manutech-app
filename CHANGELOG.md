@@ -6,6 +6,14 @@ Il formato segue [Keep a Changelog](https://keepachangelog.com/it/1.1.0/) e il v
 
 ---
 
+## [Unreleased] — v5.50 — Le serie di macchine una dopo l'altra
+
+Nessuna migration, nessuna Edge Function: cambia solo l'app.
+
+### Changed
+- **Le macchine numerate della stessa serie stanno una dopo l'altra**, in ordine di numero: FV 1 … FV 35 in Cantina, Gruppo Frigo 1-3 e i due compressori ZT in Ausiliari. La serie prende il posto della sua prima macchina nell'ordine dell'ufficio (`sort_order`). Prima, i FV 12-29, 34 e 35 (creati il 10/12 da Claude con ordine 0) finivano in cima alla Cantina, e Gruppo Frigo 2 e 3 in cima agli Ausiliari. Regola unica in `lib/machineOrder.js` (`sortMachines`), usata da `db.getMachines` e dalle aree in console. Vale per l'elenco Macchine del telefono, la scelta della macchina nelle segnalazioni e la console. Il Confezionamento, che segue la catena della linea e non ha serie, resta com'era.
+- Dove l'elenco è per nome (scelta della macchina dal vocale, mappa) i numeri si leggono come numeri: FV 2 prima di FV 10 (`compareMachineNames`).
+
 ## [Unreleased] — v5.49 — Chiusura a pulsanti: causa, azione, ore · porte chiuse sui dati
 
 Migration: **077, 075, 076, 078 da eseguire subito**, in quest'ordine. Non dipendono dal merge e l'app non cambia. Poi la **074** (con il file facoltativo dello storico) prima del merge. Cambiano due Edge Function, `extract-ticket-fields` e `mcp`: le pubblica il merge su `master`. Istruzioni in `docs/MIGRATION-074.md` … `MIGRATION-078.md`. Verifica del riepilogo macchinari e piano a fasi in `docs/proposals/2026-12-10-macchinari-gerarchia-e-chiusura.md`.
