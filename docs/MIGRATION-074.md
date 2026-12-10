@@ -54,8 +54,8 @@ SELECT prosrc LIKE '%''mttr_basis'', ''closure_hours''%' AS mttr_su_ore
 Poi in app:
 
 1. Da telefono, come tecnico, chiudi una segnalazione di prova: tocca **Usura**, **Sostituito**, **30′** → **Chiudi**. Nessun testo da scrivere.
-2. In console apri la stessa segnalazione: la chiusura dice «Usura · Sostituito · 30′».
-3. Console → **Ottimizzazione**: l'MTTR è in ore di lavoro (sottotitolo «ore di lavoro dichiarate in chiusura»), il pannello si chiama «Cause dei guasti».
+2. In console apri la stessa segnalazione: la chiusura mostra causa Usura, azione Sostituito e mezz'ora di lavoro.
+3. Console → **Ottimizzazione**: l'MTTR è in ore di lavoro (sottotitolo «Ore di lavoro medie per guasto»), il pannello si chiama «Cause dei guasti».
 
 ---
 
