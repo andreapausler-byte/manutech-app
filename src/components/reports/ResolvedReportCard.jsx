@@ -12,7 +12,7 @@
 
 import { CheckCircle2, AlertTriangle, XCircle, Cog, Clock, Package, User, StickyNote, ThumbsUp, Camera, Paperclip } from 'lucide-react'
 import { formatDateParts } from '../../lib/constants'
-import { getClosure, closureOutcome, closedAtOf, visibleClosureDocs, CLOSURE_OUTCOMES } from '../../lib/closure'
+import { getClosure, closureOutcome, closedAtOf, visibleClosureDocs, CLOSURE_OUTCOMES, closureCauseText, closureActionText } from '../../lib/closure'
 import { useAuth } from '../../contexts/AuthContext'
 import { TicketIdBadge } from '../ui'
 import ComponentPill from '../machines/ComponentPill'
@@ -130,8 +130,8 @@ export default function ResolvedReportCard({ report, onSelect, showMachine = tru
             marginTop: 10, padding: '9px 10px', borderRadius: 10,
             background: 'var(--color-surface-2)',
           }}>
-            <ClosureLine label="Causa" text={closure.rootCause || 'Non indicata'} missing={!closure.rootCause} />
-            <ClosureLine label="Azione" text={closure.action || 'Non indicata'} missing={!closure.action} />
+            <ClosureLine label="Causa" text={closureCauseText(closure) || 'Non indicata'} missing={!closureCauseText(closure)} />
+            <ClosureLine label="Azione" text={closureActionText(closure) || 'Non indicata'} missing={!closureActionText(closure)} />
           </div>
         )}
 

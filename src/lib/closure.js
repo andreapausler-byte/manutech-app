@@ -20,6 +20,7 @@
  */
 
 import { isTerminalStatus, formatMonthYear } from './constants'
+import { causeLabel, actionLabel, closureLine, detailText } from './closureCodes'
 
 // Un ticket concluso resta tra i "Recenti" per un giorno — conferma visiva
 // del lavoro appena fatto — poi scende in archivio.
@@ -43,6 +44,10 @@ export function getClosure(report) {
     parts: pick(report, 'closure_parts'),
     rootCause: pick(report, 'closure_root_cause'),
     action: pick(report, 'closure_action'),
+    // Pulsanti della chiusura (migration 074): vedi lib/closureCodes.js.
+    causeCode: report?.closure_cause_code || null,
+    actionCode: report?.closure_action_code || null,
+    codesSource: report?.closure_codes_source || null,
     closedAt: report?.closed_at || null,
     notes: Array.isArray(notes) ? notes : [],
     docs: Array.isArray(docs) ? docs : [],
@@ -50,7 +55,13 @@ export function getClosure(report) {
 }
 
 export const hasClosureData = (c) =>
-  c.hours != null || !!c.rootCause || !!c.action || !!c.parts
+  c.hours != null || !!c.rootCause || !!c.action || !!c.parts || !!c.causeCode || !!c.actionCode
+
+// Causa e azione come si leggono: il pulsante, più la nota se dice
+// qualcosa in più («Usura — dei cuscinetti»). Sulle chiusure di prima
+// della v5.49 resta il solo testo.
+export const closureCauseText = (c) => closureLine(c.causeCode, c.rootCause, 'cause')
+export const closureActionText = (c) => closureLine(c.actionCode, c.action, 'action')
 
 // "Da completare": manca ciò che serve a chi troverà lo stesso guasto —
 // cosa era (causa) e cosa è stato fatto (azione). Ricambi e pezzo no:
@@ -59,7 +70,7 @@ export const hasClosureData = (c) =>
 export function isClosureIncomplete(report) {
   if (report?.status !== 'risolta') return false
   const c = getClosure(report)
-  return !c.rootCause || !c.action
+  return !(c.rootCause || c.causeCode) || !(c.action || c.actionCode)
 }
 
 export const CLOSURE_OUTCOMES = {
@@ -106,6 +117,7 @@ export function closureSearchText(report, viewer = null) {
   const c = getClosure(report)
   const docs = viewer ? visibleClosureDocs(c.docs, viewer) : c.docs
   return [
+    causeLabel(c.causeCode), actionLabel(c.actionCode),
     c.rootCause, c.action, c.parts,
     ...c.notes.map(n => n?.text),
     ...docs.flatMap(d => [closureDocLabel(d.kind), d.name]),
@@ -160,14 +172,27 @@ export function describeClosureChanges(report, next) {
   if (prevHours !== nextHours) {
     out.push(`Ore: ${prevHours == null ? '—' : `${prevHours}h`} → ${nextHours == null ? '—' : `${nextHours}h`}`)
   }
-  const fields = [
-    ['rootCause', 'closure_root_cause', 'Causa'],
-    ['action', 'closure_action', 'Azione'],
-    ['parts', 'closure_parts', 'Ricambi'],
+  const codes = [
+    ['causeCode', 'closure_cause_code', 'Causa', causeLabel],
+    ['actionCode', 'closure_action_code', 'Azione', actionLabel],
   ]
-  for (const [prevKey, nextKey, label] of fields) {
-    const a = (prev[prevKey] || '').trim()
-    const b = (next[nextKey] || '').trim()
+  for (const [prevKey, nextKey, label, toLabel] of codes) {
+    if (!(nextKey in next)) continue
+    const a = prev[prevKey] || null
+    const b = next[nextKey] || null
+    if (a !== b) out.push(`${label}: ${toLabel(a) || '—'} → ${toLabel(b) || '—'}`)
+  }
+  // Le note si confrontano senza il nome del pulsante: passare da Usura a
+  // Rottura riscrive anche il testo («Usura» → «Rottura»), ma in cronologia
+  // basta la riga del codice.
+  const nextCause = 'closure_cause_code' in next ? next.closure_cause_code : prev.causeCode
+  const nextAction = 'closure_action_code' in next ? next.closure_action_code : prev.actionCode
+  const fields = [
+    ['Nota sulla causa', detailText(prev.rootCause, prev.causeCode, 'cause'), detailText(next.closure_root_cause, nextCause, 'cause')],
+    ["Nota sull'azione", detailText(prev.action, prev.actionCode, 'action'), detailText(next.closure_action, nextAction, 'action')],
+    ['Ricambi', (prev.parts || '').trim(), (next.closure_parts || '').trim()],
+  ]
+  for (const [label, a, b] of fields) {
     if (a !== b) out.push(`${label}: ${show(a)} → ${show(b)}`)
   }
   if ((report?.component_id || null) !== (next.component_id || null)) {

@@ -55,9 +55,16 @@ import { useToast } from '../../hooks/useToast'
 import { useHaptic } from '../../hooks/useHaptic'
 import { useMachineMedia } from '../../hooks/useMachineMedia'
 import { useMachineUpload } from '../../hooks/useMachineUpload'
+import { useClosureContext } from '../../hooks/useClosureContext'
+import ClosureCodePicker, { ClosureAnalysisBox } from '../reports/ClosureCodePicker'
+import {
+  closureTextsForSave, closureFormMissing, findRepeatedFailure, analysisRequirement, closureSummary,
+} from '../../lib/closureCodes'
 import {
   ArrowLeft, Wrench, CheckCircle, Trash2, Pencil,
 } from 'lucide-react'
+
+const EMPTY_RESOLVE_CODES = { causeCode: null, actionCode: null, hours: '', causeText: '' }
 
 export default function MobileMachineDetail({ machine: initialMachine, onBack, onViewReport, onNewReport, onDelete, onMachineChanged }) {
   const { user } = useAuth()
@@ -92,7 +99,9 @@ export default function MobileMachineDetail({ machine: initialMachine, onBack, o
 
   const [resolveReport, setResolveReport] = useState(null)
   const [resolveNote, setResolveNote] = useState('')
-  const [resolveDuration, setResolveDuration] = useState('')
+  // Chiusura a pulsanti (v5.49): causa, azione, ore, e la riga di analisi
+  // quando serve. «Cosa hai fatto?» resta come nota facoltativa.
+  const [resolveCodes, setResolveCodes] = useState(EMPTY_RESOLVE_CODES)
   const [resolveParts, setResolveParts] = useState('')
   const [resolving, setResolving] = useState(false)
 
@@ -124,6 +133,18 @@ export default function MobileMachineDetail({ machine: initialMachine, onBack, o
   // La lista fresca torna dalla RPC e la passiamo all'hook del feed, così
   // contatori e griglia si aggiornano senza rileggere la macchina.
   const upload = useMachineUpload(machine, media.applyAttachments)
+  const resolveCtx = useClosureContext({ machineId: resolveReport ? machine.id : null, machine })
+  const resolveAnalysis = resolveReport ? analysisRequirement({
+    machine: resolveCtx.machine,
+    repeat: findRepeatedFailure({
+      reportId: resolveReport.id, causeCode: resolveCodes.causeCode,
+      componentId: resolveReport.component_id || null, recentClosures: resolveCtx.recentClosures,
+    }),
+  }) : null
+  const resolveMissing = closureFormMissing({
+    causeCode: resolveCodes.causeCode, actionCode: resolveCodes.actionCode, hours: resolveCodes.hours,
+    analysis: resolveAnalysis, causeText: resolveCodes.causeText,
+  })
 
   const loadData = useCallback(async () => {
     setLoading(true)
@@ -242,30 +263,37 @@ export default function MobileMachineDetail({ machine: initialMachine, onBack, o
 
   const handleResolveAndLog = async () => {
     if (!resolveReport) return
+    if (resolveMissing.length) { toast.error(`Manca ${resolveMissing.join(', ')}`); return }
     setResolving(true)
     try {
-      // Quello che il tecnico scrive qui è la chiusura del ticket: va anche
-      // nei campi closure_* e con closed_at, altrimenti la segnalazione
-      // finisce in archivio senza dire com'è stata risolta (e fuori dal
-      // MTTR). La causa radice qui non si chiede: resta "da completare".
-      const minutes = parseInt(resolveDuration)
-      const closure = { status: 'risolta', closed_at: new Date().toISOString() }
-      if (Number.isFinite(minutes) && minutes > 0) closure.closure_hours = Math.round(minutes / 6) / 10
+      // Quello che il tecnico sceglie qui è la chiusura del ticket: va nei
+      // campi closure_* e con closed_at, altrimenti la segnalazione finisce
+      // in archivio senza dire com'è stata risolta (e fuori dal MTTR). Dalla
+      // v5.49 causa e azione sono pulsanti: niente più "da completare".
+      const hours = parseFloat(resolveCodes.hours)
+      const closure = {
+        status: 'risolta', closed_at: new Date().toISOString(),
+        closure_hours: hours,
+        ...closureTextsForSave({ ...resolveCodes, actionText: resolveNote }),
+        closure_cause_code: resolveCodes.causeCode,
+        closure_action_code: resolveCodes.actionCode,
+        closure_codes_source: 'manuale',
+      }
       if (resolveParts.trim()) closure.closure_parts = resolveParts.trim()
-      if (resolveNote.trim()) closure.closure_action = resolveNote.trim()
       await db.updateReport(resolveReport.id, closure)
       db.addActivity(resolveReport.id, {
         type: 'status_change', from_status: resolveReport.status, to_status: 'risolta',
         user_id: user?.id, user_name: user?.name,
+        detail: `Chiuso: ${closureSummary(closure)}`,
       }).catch(e => console.warn('Side effect failed:', e.message))
       await db.createMaintenanceLog({
         machine_id: machine.id, report_id: resolveReport.id, type: 'straordinaria',
         // Se la segnalazione dichiarava un pezzo, l'intervento è di quel
         // pezzo: ereditarlo è ciò che fa nascere lo storico del componente.
         component_id: resolveReport.component_id || null,
-        title: `Risolto: ${resolveReport.title}`, description: resolveNote.trim() || null,
+        title: `Risolto: ${resolveReport.title}`, description: resolveNote.trim() || closureSummary(closure),
         performed_by: user?.id, performed_by_name: user?.name,
-        duration_minutes: resolveDuration ? parseInt(resolveDuration) : null,
+        duration_minutes: Math.round(hours * 60),
         parts_replaced: resolveParts.trim() || null,
         performed_at: new Date().toISOString(), org_id: user?.org_id,
       })
@@ -279,7 +307,7 @@ export default function MobileMachineDetail({ machine: initialMachine, onBack, o
         report_id: resolveReport.id, from_user: user?.id,
         target_user: resolveReport.created_by !== user?.id ? resolveReport.created_by : null,
       }).catch(e => console.warn('Side effect failed:', e.message))
-      setResolveReport(null); setResolveNote(''); setResolveDuration(''); setResolveParts('')
+      setResolveReport(null); setResolveNote(''); setResolveCodes(EMPTY_RESOLVE_CODES); setResolveParts('')
       await loadData()
     } catch (e) { toast.error('Errore: ' + e.message) }
     setResolving(false)
@@ -439,7 +467,7 @@ export default function MobileMachineDetail({ machine: initialMachine, onBack, o
               resolved={resolvedReports}
               urgentCount={overdueCount}
               onOpenReport={openReport}
-              onResolveReport={setResolveReport}
+              onResolveReport={r => { setResolveCodes(EMPTY_RESOLVE_CODES); setResolveReport(r) }}
               onGoToPlans={() => setTab('manutenzioni')}
               onNewReport={onNewReport ? () => onNewReport(machine.name) : null}
             />
@@ -701,29 +729,33 @@ export default function MobileMachineDetail({ machine: initialMachine, onBack, o
               </div>
             </div>
             <div className="flex flex-col gap-[3vw]" style={{ marginBottom: '4vw' }}>
+              <ClosureCodePicker
+                causeCode={resolveCodes.causeCode} actionCode={resolveCodes.actionCode} hours={resolveCodes.hours}
+                onChange={patch => setResolveCodes(c => ({ ...c, ...patch }))}
+                disabled={resolving} />
+              <ClosureAnalysisBox
+                analysis={resolveAnalysis}
+                value={resolveCodes.causeText}
+                onChange={v => setResolveCodes(c => ({ ...c, causeText: v }))}
+                disabled={resolving} />
               <div>
-                <label className="block text-sm text-muted font-semibold" style={{ marginBottom: '1.5vw' }}>Cosa hai fatto?</label>
+                <label className="block text-sm text-muted font-semibold" style={{ marginBottom: '1.5vw' }}>Cosa hai fatto, in dettaglio (facoltativo)</label>
                 <textarea value={resolveNote} onChange={e => setResolveNote(e.target.value)}
-                  placeholder="Es. Sostituita guarnizione" className="w-full input-field rounded-2xl text-base resize-none" rows={3}
+                  placeholder="Es. Sostituita guarnizione lato motore" className="w-full input-field rounded-2xl text-base resize-none" rows={2}
                   style={{ padding: '3vw 16px' }} />
               </div>
-              <div className="grid grid-cols-2 gap-[3vw]">
-                <div>
-                  <label className="block text-sm text-muted font-semibold" style={{ marginBottom: '1.5vw' }}>Durata (min)</label>
-                  <input type="number" inputMode="numeric" value={resolveDuration} onChange={e => setResolveDuration(e.target.value)}
-                    placeholder="60" className="w-full input-field rounded-2xl text-base" style={{ padding: '3vw 16px' }} />
-                </div>
-                <div>
-                  <label className="block text-sm text-muted font-semibold" style={{ marginBottom: '1.5vw' }}>Ricambi</label>
-                  <input type="text" value={resolveParts} onChange={e => setResolveParts(e.target.value)}
-                    placeholder="Filtro XF-420" className="w-full input-field rounded-2xl text-base" style={{ padding: '3vw 16px' }} />
-                </div>
+              <div>
+                <label className="block text-sm text-muted font-semibold" style={{ marginBottom: '1.5vw' }}>Ricambi</label>
+                <input type="text" value={resolveParts} onChange={e => setResolveParts(e.target.value)}
+                  placeholder="Filtro XF-420" className="w-full input-field rounded-2xl text-base" style={{ padding: '3vw 16px' }} />
               </div>
             </div>
-            <p className="text-xs text-faint text-center" style={{ marginBottom: '3vw' }}>La segnalazione verrà chiusa e l'intervento registrato</p>
+            <p className="text-xs text-faint text-center" style={{ marginBottom: '3vw' }}>
+              {resolveMissing.length ? `Manca ${resolveMissing.join(', ')}` : "La segnalazione verrà chiusa e l'intervento registrato"}
+            </p>
             <div className="flex gap-[3vw]">
-              <button onClick={handleResolveAndLog} disabled={resolving}
-                className="flex-1 h-[68px] rounded-2xl text-lg font-bold text-white flex items-center justify-center gap-2 press-scale transition-all"
+              <button onClick={handleResolveAndLog} disabled={resolving || resolveMissing.length > 0}
+                className="flex-1 h-[68px] disabled:opacity-50 rounded-2xl text-lg font-bold text-white flex items-center justify-center gap-2 press-scale transition-all"
                 style={{ background: 'linear-gradient(135deg, #22c55e 0%, #16a34a 100%)', boxShadow: '0 4px 16px rgba(34,197,94,0.3)' }}>
                 {resolving ? <div className="w-6 h-6 border-2 border-white/30 border-t-white rounded-full animate-spin" />
                   : <><Wrench size={20} /> Risolvi e Registra</>}

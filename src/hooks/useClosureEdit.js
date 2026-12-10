@@ -11,6 +11,8 @@
  *     si accoda.
  *   - `attachDocs`: gli stessi documenti, allegati mentre si chiude.
  *   - `removeDoc`: togliere un documento allegato per sbaglio.
+ *   - `confirmCodes`: l'admin conferma i pulsanti dedotti dal testo di una
+ *     chiusura vecchia (`closure_codes_source = 'storico'`, migration 074).
  *
  * Nessuna notifica: come per l'attribuzione del pezzo, è lavoro sullo
  * storico, non un evento per cui svegliare il reparto. In compenso si
@@ -49,6 +51,11 @@ export function useClosureEdit(user) {
       component_id: touchesComponent ? (data.component_id || null) : (report.component_id || null),
       component_name: touchesComponent ? (data.component_name || null) : (report.component_name || null),
     }
+    // Pulsanti della chiusura (074): chi li manda li ha visti e scelti.
+    if ('closure_cause_code' in data || 'closure_action_code' in data) {
+      next.closure_cause_code = data.closure_cause_code || null
+      next.closure_action_code = data.closure_action_code || null
+    }
     const changes = describeClosureChanges(report, next)
     // Foto del pezzo aggiunte correggendo: si accodano al ticket.
     const photos = data.closure_photos || []
@@ -61,6 +68,9 @@ export function useClosureEdit(user) {
     if (changes.length === 0) {
       toast.info('Nessuna modifica')
       return report
+    }
+    if ('closure_cause_code' in next) {
+      next.closure_codes_source = data.closure_codes_source || 'manuale'
     }
     setSaving(true)
     try {
@@ -164,5 +174,25 @@ export function useClosureEdit(user) {
     }
   }, [toast, user])
 
-  return { saving, saveEdit, addNote, attachDocs, removeDoc }
+  const confirmCodes = useCallback(async (report) => {
+    setSaving(true)
+    try {
+      const updated = await db.updateReport(report.id, { closure_codes_source: 'manuale' })
+      db.addActivity(report.id, {
+        type: 'closure_edit',
+        user_id: user?.id, user_name: user?.name,
+        detail: 'Causa e azione confermate (erano dedotte dal testo)',
+      }).catch(e => console.warn('Side effect failed:', e.message))
+      toast.success('Confermati')
+      return updated
+    } catch (err) {
+      console.error('[useClosureEdit] confirmCodes failed:', err)
+      toast.error(`Errore: ${err?.message || 'sconosciuto'}`)
+      return null
+    } finally {
+      setSaving(false)
+    }
+  }, [toast, user?.id, user?.name])
+
+  return { saving, saveEdit, addNote, attachDocs, removeDoc, confirmCodes }
 }

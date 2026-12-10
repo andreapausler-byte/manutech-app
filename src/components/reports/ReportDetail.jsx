@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { db } from '../../lib/supabase'
 import { STATUS, SEVERITY, REPORT_TYPES, timeAgo, formatDate, isTerminalStatus } from '../../lib/constants'
-import { getClosure, hasClosureData, isClosureIncomplete, closedAtOf } from '../../lib/closure'
+import { getClosure, hasClosureData, isClosureIncomplete, closedAtOf, closureCauseText, closureActionText } from '../../lib/closure'
 import { TicketIdBadge } from '../ui'
 import { useToast } from '../../hooks/useToast'
 import { useHaptic } from '../../hooks/useHaptic'
@@ -34,6 +34,12 @@ import ClosureHelpful from './ClosureHelpful'
 import ClosurePhotoPicker from './ClosurePhotoPicker'
 import ClosureDocsPicker from './ClosureDocsPicker'
 import ClosureDocsList from './ClosureDocsList'
+import ClosureCodePicker, { ClosureAnalysisBox } from './ClosureCodePicker'
+import { useClosureContext } from '../../hooks/useClosureContext'
+import {
+  suggestClosureCodes, detailText, closureTextsForSave, closureFormMissing,
+  findRepeatedFailure, analysisRequirement, closureSummary,
+} from '../../lib/closureCodes'
 
 // ─────────────────────────────────────────────────────────────
 // Design tokens — Compact variant (handoff Dettaglio Segnalazione)
@@ -349,33 +355,80 @@ function ComponentSheet({ open, onClose, components, currentId, onSelect, busy }
 }
 
 // ─────────────────────────────────────────────────────────────
-// Closure form (bottom sheet) — riusato dal vecchio design
+// Chiusura a pulsanti (bottom sheet) — v5.49
 // ─────────────────────────────────────────────────────────────
-// mode 'close' → chiude la segnalazione; mode 'edit' → integra una chiusura
-// già fatta, partendo dai valori salvati (`initial`, da getClosure). In
-// modifica le ore non sono obbligatorie: sui ticket vecchi spesso non si
-// sanno, e un numero inventato per passare la validazione è peggio di un
-// campo vuoto.
-function ClosureSheet({ open, onClose, onSubmit, busy, reportId, components = [], currentComponentId = null, mode = 'close', initial = null }) {
+// mode 'close' → chiude la segnalazione; mode 'edit' → corregge una
+// chiusura già fatta, partendo dai valori salvati (`initial`, da
+// getClosure). Tre tocchi: causa, azione, ore (lib/closureCodes.js). La
+// nota è facoltativa, dettata o scritta: se il tecnico la detta, i pulsanti
+// si propongono da soli. La riga di analisi si chiede solo chiudendo, e
+// solo per le macchine critiche o per il guasto che si ripete. In modifica
+// le ore non sono obbligatorie: sui ticket vecchi spesso non si sanno, e un
+// numero inventato per passare la validazione è peggio di un campo vuoto.
+function ClosureSheet({ open, onClose, onSubmit, busy, reportId, machineId = null, components = [], currentComponentId = null, mode = 'close', initial = null }) {
   const isEdit = mode === 'edit'
-  // Vocabolario per Whisper: i nomi dei pezzi della macchina si sbagliano facile.
+  // Vocabolario per la dettatura: i nomi dei pezzi della macchina si sbagliano facile.
   const dictationHints = components.map(c => c.name)
-  const [form, setForm] = useState(() => ({
-    hours: initial?.hours != null ? String(initial.hours) : '',
-    parts: initial?.parts || '',
-    rootCause: initial?.rootCause || '',
-    action: initial?.action || '',
-    componentId: null,
-    // Solo le foto nuove: quelle già salvate restano nel ticket.
-    photos: [],
-    docs: [],
-  }))
+  const [form, setForm] = useState(() => {
+    // Una chiusura di prima della v5.49: i pulsanti si propongono dal testo.
+    const guess = initial && !initial.causeCode && !initial.actionCode
+      ? suggestClosureCodes(initial.rootCause, initial.action)
+      : null
+    const causeCode = initial?.causeCode || guess?.cause || null
+    const actionCode = initial?.actionCode || guess?.action || null
+    return {
+      causeCode,
+      actionCode,
+      hours: initial?.hours != null ? String(initial.hours) : '',
+      causeText: detailText(initial?.rootCause, causeCode, 'cause'),
+      actionText: detailText(initial?.action, actionCode, 'action'),
+      parts: initial?.parts || '',
+      componentId: null,
+      // Solo le foto nuove: quelle già salvate restano nel ticket.
+      photos: [],
+      docs: [],
+      suggested: guess,
+    }
+  })
+  const [notesOpen, setNotesOpen] = useState(() => !!(form.causeText || form.actionText || form.parts))
+  const ctx = useClosureContext({ machineId: isEdit ? null : machineId })
   // Il pezzo parte da quello già attribuito al ticket: chi chiude conferma
   // o corregge, non ricompila. `null` = non ancora toccato dall'utente,
   // così non serve un effetto per risincronizzarlo a ogni apertura.
   const componentId = form.componentId === null ? (currentComponentId || '') : form.componentId
   if (!open) return null
-  const canSubmit = !!form.rootCause.trim() && (isEdit || !!form.hours)
+
+  const repeat = isEdit ? null : findRepeatedFailure({
+    reportId, causeCode: form.causeCode, componentId: componentId || null, recentClosures: ctx.recentClosures,
+  })
+  const analysis = isEdit ? null : analysisRequirement({ machine: ctx.machine, repeat })
+  const missing = closureFormMissing({
+    causeCode: form.causeCode, actionCode: form.actionCode, hours: form.hours,
+    requireHours: !isEdit, analysis, causeText: form.causeText,
+  })
+  const canSubmit = missing.length === 0
+
+  // Toccare un pulsante è una conferma: la scritta «proposto» sparisce.
+  const pick = (patch) => setForm(f => ({
+    ...f, ...patch,
+    suggested: {
+      ...(f.suggested || {}),
+      ...('causeCode' in patch ? { cause: null } : {}),
+      ...('actionCode' in patch ? { action: null } : {}),
+    },
+  }))
+
+  // Il testo dettato propone i pulsanti non ancora scelti, mai quelli già toccati.
+  const dictate = (field) => (t) => setForm(f => {
+    const next = { ...f, [field]: appendText(f[field], t) }
+    const s = suggestClosureCodes(next.causeText, next.actionText)
+    const suggested = { ...(f.suggested || {}) }
+    if (!f.causeCode && s.cause) { next.causeCode = s.cause; suggested.cause = s.cause }
+    if (!f.actionCode && s.action) { next.actionCode = s.action; suggested.action = s.action }
+    next.suggested = suggested
+    return next
+  })
+
   const submit = () => {
     if (!canSubmit) return
     const comp = components.find(c => c.id === componentId) || null
@@ -389,8 +442,10 @@ function ClosureSheet({ open, onClose, onSubmit, busy, reportId, components = []
     onSubmit({
       closure_hours: Number.isFinite(hours) ? hours : null,
       closure_parts: form.parts.trim() || null,
-      closure_root_cause: form.rootCause.trim(),
-      closure_action: form.action.trim() || null,
+      ...closureTextsForSave(form),
+      closure_cause_code: form.causeCode,
+      closure_action_code: form.actionCode,
+      closure_codes_source: 'manuale',
       ...(isEdit ? {} : { closed_at: new Date().toISOString() }),
       ...componentFields,
       closure_photos: form.photos,
@@ -420,26 +475,30 @@ function ClosureSheet({ open, onClose, onSubmit, busy, reportId, components = []
           <div style={{ width: 36, height: 4, borderRadius: 2, background: D.raised }} />
         </div>
         <h3 id="closure-sheet-title" style={{ fontSize: 15, fontWeight: 600, color: D.textPrimary, margin: '0 0 14px', letterSpacing: -0.2 }}>
-          {isEdit ? 'Integra chiusura' : 'Chiusura intervento'}
+          {isEdit ? 'Correggi chiusura' : 'Chiusura intervento'}
         </h3>
         {isEdit && (
           <p style={{ fontSize: 12, color: D.textSubtle, margin: '-8px 0 14px', lineHeight: 1.4 }}>
             Lo stato non cambia. In cronologia resta cosa c'era prima.
           </p>
         )}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-            <FieldLabel label={isEdit ? 'Ore lavoro' : 'Ore lavoro *'}>
-              <input type="number" step="0.5" min="0" value={form.hours}
-                onChange={e => setForm(f => ({ ...f, hours: e.target.value }))}
-                placeholder="es. 2.5" style={inputStyle} />
-            </FieldLabel>
-            <FieldLabel label="Ricambi usati">
-              <input type="text" value={form.parts}
-                onChange={e => setForm(f => ({ ...f, parts: e.target.value }))}
-                placeholder="es. Cuscinetto" style={inputStyle} />
-            </FieldLabel>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div style={D_VARS}>
+            <ClosureCodePicker
+              causeCode={form.causeCode} actionCode={form.actionCode} hours={form.hours}
+              suggested={form.suggested} requireHours={!isEdit}
+              onChange={pick} disabled={busy} />
           </div>
+          {analysis && (
+            <div style={D_VARS}>
+              <ClosureAnalysisBox
+                analysis={analysis}
+                value={form.causeText}
+                onChange={v => setForm(f => ({ ...f, causeText: v }))}
+                dictate={<DictateButton size="sm" hints={dictationHints} onText={dictate('causeText')} />}
+                disabled={busy} />
+            </div>
+          )}
           {components.length > 0 && (
             <FieldLabel label="Pezzo interessato">
               <select value={componentId}
@@ -468,24 +527,47 @@ function ClosureSheet({ open, onClose, onSubmit, busy, reportId, components = []
               </div>
             </FieldLabel>
           )}
-          <FieldLabel label="Causa radice *" action={
-            <DictateButton size="sm" hints={dictationHints}
-              onText={t => setForm(f => ({ ...f, rootCause: appendText(f.rootCause, t) }))} />
-          }>
-            <textarea value={form.rootCause}
-              onChange={e => setForm(f => ({ ...f, rootCause: e.target.value }))}
-              placeholder="Cosa ha causato il problema?"
-              rows={2} style={{ ...inputStyle, resize: 'none' }} />
-          </FieldLabel>
-          <FieldLabel label="Azione correttiva" action={
-            <DictateButton size="sm" hints={dictationHints}
-              onText={t => setForm(f => ({ ...f, action: appendText(f.action, t) }))} />
-          }>
-            <textarea value={form.action}
-              onChange={e => setForm(f => ({ ...f, action: e.target.value }))}
-              placeholder="Cosa è stato fatto per risolvere?"
-              rows={2} style={{ ...inputStyle, resize: 'none' }} />
-          </FieldLabel>
+          {!notesOpen ? (
+            <button type="button" onClick={() => setNotesOpen(true)} className="press-scale"
+              style={{
+                alignSelf: 'flex-start', background: 'transparent', border: 'none',
+                color: D.accentLight, fontSize: 13, fontWeight: 600, cursor: 'pointer',
+                padding: '2px 0', display: 'inline-flex', alignItems: 'center', gap: 5,
+              }}>
+              <Plus size={14} /> Nota o ricambi (facoltativo)
+            </button>
+          ) : (
+            <>
+              {!analysis && (
+                <FieldLabel label="Perché è successo" action={
+                  <DictateButton size="sm" hints={dictationHints} onText={dictate('causeText')} />
+                }>
+                  <textarea value={form.causeText}
+                    onChange={e => setForm(f => ({ ...f, causeText: e.target.value }))}
+                    placeholder="Facoltativo: se lo detti, i pulsanti si propongono da soli"
+                    rows={2} style={{ ...inputStyle, resize: 'none' }} />
+                </FieldLabel>
+              )}
+              <FieldLabel label="Cosa hai fatto, in dettaglio" action={
+                <DictateButton size="sm" hints={dictationHints} onText={dictate('actionText')} />
+              }>
+                <textarea value={form.actionText}
+                  onChange={e => setForm(f => ({ ...f, actionText: e.target.value }))}
+                  placeholder="Facoltativo"
+                  rows={2} style={{ ...inputStyle, resize: 'none' }} />
+              </FieldLabel>
+              <FieldLabel label="Ricambi usati">
+                <input type="text" value={form.parts}
+                  onChange={e => setForm(f => ({ ...f, parts: e.target.value }))}
+                  placeholder="es. Cuscinetto SKF 6205" style={inputStyle} />
+              </FieldLabel>
+            </>
+          )}
+          {!canSubmit && (
+            <p style={{ fontSize: 12, color: D.textSubtle, margin: 0, textAlign: 'center' }}>
+              Manca {missing.join(', ')}
+            </p>
+          )}
           <button onClick={submit} disabled={busy || !canSubmit}
             className="press-scale"
             style={{
@@ -589,9 +671,11 @@ function ClosureCard({ report, user, canUpdate, onEdit, onAddNote, onOpenPhoto, 
   const reopened = !terminal && hasData
   if (!hasData && !terminal) return null
 
+  const causeText = closureCauseText(closure)
+  const actionText = closureActionText(closure)
   const missing = [
-    !closure.rootCause && 'la causa radice',
-    !closure.action && "l'azione correttiva",
+    !causeText && 'la causa',
+    !actionText && "l'azione",
   ].filter(Boolean)
   const accent = archivedWithoutWork ? D.textSubtle : (incomplete ? '#f59e0b' : '#10b981')
   const title = reopened ? 'Chiusura precedente'
@@ -652,12 +736,12 @@ function ClosureCard({ report, user, canUpdate, onEdit, onAddNote, onOpenPhoto, 
               <ClosureField label="Ricambi" value={closure.parts || 'Nessuno indicato'} />
             </div>
           )}
-          {closure.rootCause && (
-            <ClosureField label="Causa radice" value={closure.rootCause} block />
+          {causeText && (
+            <ClosureField label="Causa" value={causeText} block />
           )}
-          {closure.action && (
+          {actionText && (
             <div style={{ marginTop: 8 }}>
-              <ClosureField label="Azione correttiva" value={closure.action} block />
+              <ClosureField label="Cosa è stato fatto" value={actionText} block />
             </div>
           )}
         </>
@@ -985,9 +1069,8 @@ export default function ReportDetail({ report: initialReport, user, onBack }) {
       setReport(r => ({ ...r, ...updated }))
       const lbl = STATUS[s]?.label || s
       toast.success(`Stato → ${lbl}`)
-      const detail = s === 'risolta' && closureData?.closure_hours
-        ? `Chiuso in ${closureData.closure_hours}h — Causa: ${closureData.closure_root_cause}`
-        : null
+      const summary = s === 'risolta' ? closureSummary(closureData || {}) : null
+      const detail = summary ? `Chiuso: ${summary}` : null
       db.addActivity(report.id, {
         type: 'status_change',
         from_status: oldStatus, to_status: s,
@@ -1767,6 +1850,7 @@ export default function ReportDetail({ report: initialReport, user, onBack }) {
           onSubmit={handleClosureSubmit}
           busy={updating}
           reportId={report.id}
+          machineId={report.machine_id || null}
           components={components}
           currentComponentId={report.component_id || null}
         />

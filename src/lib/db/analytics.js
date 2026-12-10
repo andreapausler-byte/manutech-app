@@ -11,7 +11,8 @@ import { isReportOpen } from '../constants'
 //   open_critical, open_high, overdue_plans,
 //   total_machines,
 //   top_machines: [{ machine_id, machine_name, incident_count, downtime_hours, open_count }],
-//   top_root_causes: [{ cause, count }],
+//   top_root_causes: [{ code, cause, count, hours, machines }],   (074: sui codici)
+//   closures_without_code, mttr_basis: 'closure_hours',
 //   trend_30d: { corrective_now, corrective_prev, preventive_now, preventive_prev },
 //   window_days: 90,
 //   generated_at,
@@ -41,10 +42,11 @@ function computeDashboardDemo() {
   const closedInWindow = reports.filter(r => r.closed_at && inWindow(r.closed_at, w_start, now))
   const closedInPrev = reports.filter(r => r.closed_at && inWindow(r.closed_at, w_prev, w_start))
 
+  // MTTR (074): ore di lavoro dichiarate in chiusura, non la vita del ticket.
   const avgHours = (list) => {
-    if (!list.length) return 0
-    const sum = list.reduce((s, r) => s + (new Date(r.closed_at) - new Date(r.created_at)) / MS_HOUR, 0)
-    return sum / list.length
+    const hours = list.map(r => Number(r.closure_hours)).filter(h => Number.isFinite(h) && h > 0)
+    if (!hours.length) return 0
+    return hours.reduce((s, h) => s + h, 0) / hours.length
   }
 
   const mttr_hours = avgHours(closedInWindow)
@@ -98,18 +100,22 @@ function computeDashboardDemo() {
     .sort((a, b) => b.downtime_hours - a.downtime_hours)
     .slice(0, 5)
 
-  // Top cause radice
+  // Cause dei guasti sui codici dei pulsanti di chiusura (074)
   const causes = {}
+  let closures_without_code = 0
   for (const r of reports) {
-    const c = r.closure_root_cause?.trim()
-    if (!c) continue
     if (!inWindow(r.closed_at, w_start, now)) continue
-    causes[c] = (causes[c] || 0) + 1
+    const code = r.closure_cause_code
+    if (!code) { closures_without_code++; continue }
+    const c = causes[code] = causes[code] || { code, cause: code, count: 0, hours: 0, machineIds: new Set() }
+    c.count++
+    c.hours += Number(r.closure_hours) || 0
+    if (r.machine_id) c.machineIds.add(r.machine_id)
   }
-  const top_root_causes = Object.entries(causes)
-    .map(([cause, count]) => ({ cause, count }))
+  const top_root_causes = Object.values(causes)
+    .map(({ machineIds, ...c }) => ({ ...c, hours: Math.round(c.hours * 10) / 10, machines: machineIds.size }))
     .sort((a, b) => b.count - a.count)
-    .slice(0, 5)
+    .slice(0, 6)
 
   // Trend 30gg
   const t30 = now - 30 * MS_DAY
@@ -141,6 +147,8 @@ function computeDashboardDemo() {
     total_machines: machines.length,
     top_machines,
     top_root_causes,
+    closures_without_code,
+    mttr_basis: 'closure_hours',
     trend_30d,
     window_days: 90,
     generated_at: new Date().toISOString(),

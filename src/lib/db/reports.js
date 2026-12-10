@@ -20,6 +20,27 @@ function computeDisplayIdDemo(orgId, createdAt, allReports) {
   return `TK-${yy}${jjj}-${seqStr}`
 }
 
+// Codici della chiusura a pulsanti (migration 074). Se l'app arriva in
+// produzione prima della migration, PostgREST rifiuta l'update per le
+// colonne che non conosce: si risalva senza codici, così la segnalazione
+// si chiude lo stesso (i testi di chiusura ci sono sempre, vedi
+// lib/closureCodes.js) e i codici si perdono solo per quella chiusura.
+const CLOSURE_CODE_FIELDS = ['closure_cause_code', 'closure_action_code', 'closure_codes_source']
+
+// Solo la colonna mancante ("Could not find the 'closure_cause_code'
+// column…", PGRST204): un codice rifiutato dal CHECK resta un errore.
+function isMissingClosureCodeColumn(error) {
+  const text = `${error?.message || ''} ${error?.details || ''}`
+  const missing = error?.code === 'PGRST204' || /could not find|does not exist/i.test(text)
+  return missing && CLOSURE_CODE_FIELDS.some(f => text.includes(f))
+}
+
+function withoutClosureCodes(updates) {
+  const rest = { ...updates }
+  for (const f of CLOSURE_CODE_FIELDS) delete rest[f]
+  return rest
+}
+
 // Legge extra_data fresco, applica `merge` e lo riscrive. Per le aggiunte
 // alla chiusura: vedi addToClosure.
 async function writeExtraData(id, merge) {
@@ -97,7 +118,12 @@ export const reports = {
 
   async updateReport(id, updates) {
     if (supabase) {
-      const { data, error } = await supabase.from('reports').update(updates).eq('id', id).select().maybeSingle()
+      const run = (u) => supabase.from('reports').update(u).eq('id', id).select().maybeSingle()
+      let { data, error } = await run(updates)
+      if (error && isMissingClosureCodeColumn(error) && CLOSURE_CODE_FIELDS.some(f => f in updates)) {
+        console.warn('[reports] migration 074 non eseguita: chiusura salvata senza codici')
+        ;({ data, error } = await run(withoutClosureCodes(updates)))
+      }
       if (error) throw error
       if (!data) throw new Error('Permessi insufficienti: impossibile aggiornare questa segnalazione')
       return data
@@ -108,6 +134,29 @@ export const reports = {
     list[idx] = { ...list[idx], ...updates, updated_at: new Date().toISOString() }
     setStore(KEYS.reports, list)
     return list[idx]
+  },
+
+  // Chiusure recenti di una macchina con la causa a pulsante: servono a
+  // riconoscere lo stesso guasto che si ripete (lib/closureCodes.js,
+  // findRepeatedFailure). Senza la migration 074 la colonna non c'è e la
+  // query fallisce: chi chiama tratta l'errore come "nessuna chiusura".
+  async getRecentMachineClosures(machineId, days = 30) {
+    if (!machineId) return []
+    const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString()
+    if (supabase) {
+      const { data, error } = await supabase.from('reports')
+        .select('id, display_id, title, closed_at, closure_cause_code, component_id, component_name')
+        .eq('machine_id', machineId)
+        .gte('closed_at', since)
+        .not('closure_cause_code', 'is', null)
+        .order('closed_at', { ascending: false })
+        .limit(50)
+      if (error) throw error
+      return data || []
+    }
+    return getStore(KEYS.reports)
+      .filter(r => r.machine_id === machineId && r.closure_cause_code && r.closed_at && r.closed_at >= since)
+      .sort((a, b) => new Date(b.closed_at) - new Date(a.closed_at))
   },
 
   // Nota e/o documenti aggiunti alla chiusura (extra_data.closure_notes e
