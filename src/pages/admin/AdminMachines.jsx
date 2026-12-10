@@ -28,6 +28,7 @@ import CompletenessRow from './machines/CompletenessRow'
 import MachineKindIcon from '../../components/icons/MachineKindIcon'
 import { machineCover, machineKind } from '../../lib/machineVisual'
 import { machineCompleteness } from '../../lib/machineCompleteness'
+import { sortMachines } from '../../lib/machineOrder'
 import { buildNameplate } from '../../lib/nameplate'
 import { MACHINE_DOC_CATEGORY_BY_ID } from '../../lib/machineDocCategories'
 import { machineUrl } from '../../lib/machineLink'
@@ -610,10 +611,10 @@ export default function AdminMachines({ onOpenAssistant, initialMachineId }) {
     const f = filtered
     const groups = []
     for (const area of areas) {
-      const areaMs = f.filter(m => m.area_id === area.id).sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0))
+      const areaMs = sortMachines(f.filter(m => m.area_id === area.id))
       if (areaMs.length > 0 || !search) groups.push({ area, machines: areaMs })
     }
-    const unassigned = f.filter(m => !m.area_id || !areas.find(a => a.id === m.area_id)).sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0))
+    const unassigned = sortMachines(f.filter(m => !m.area_id || !areas.find(a => a.id === m.area_id)))
     if (unassigned.length > 0 || (!search && areas.length > 0)) {
       groups.push({ area: null, machines: unassigned })
     }

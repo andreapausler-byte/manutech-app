@@ -1,5 +1,6 @@
 import { supabase, getMyOrgId } from './_client'
 import { KEYS, getStore, setStore } from './_demoStore'
+import { sortMachines } from '../machineOrder'
 
 // Demo mode: quello che in Supabase fanno i trigger della migration 062 —
 // tenere allineate le etichette `component_name` sugli allegati quando un
@@ -63,10 +64,10 @@ export const machines = {
     if (supabase) {
       const { data, error } = await supabase.from('machines').select('*').order('sort_order', { ascending: true }).order('name')
       if (error) throw error
-      return data || []
+      // Le serie numerate (FV 1 … FV 35) una dopo l'altra: lib/machineOrder.js
+      return sortMachines(data)
     }
-    const list = getStore(KEYS.machines)
-    return list.sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0))
+    return sortMachines(getStore(KEYS.machines))
   },
 
   // Rilegge una singola macchina. Serve dove il server può aver cambiato la

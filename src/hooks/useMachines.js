@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
 import { db } from '../lib/supabase'
+import { compareMachineNames } from '../lib/machineOrder'
 
-// Restituisce le macchine attive dell'organizzazione, ordinate per nome.
+// Restituisce le macchine attive dell'organizzazione, ordinate per nome
+// (con i numeri letti come numeri: FV 2 prima di FV 10).
 // Wrapper su db.getMachines() (che gestisce già Supabase + fallback localStorage).
 export function useMachines() {
   const [machines, setMachines] = useState([])
@@ -14,7 +16,7 @@ export function useMachines() {
       .then(list => {
         if (cancelled) return
         const active = (list || []).filter(m => !m.status || m.status === 'attivo')
-        active.sort((a, b) => (a.name || '').localeCompare(b.name || ''))
+        active.sort((a, b) => compareMachineNames(a.name, b.name))
         setMachines(active)
         setLoading(false)
       })

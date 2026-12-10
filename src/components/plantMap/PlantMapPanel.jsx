@@ -8,6 +8,7 @@ import { X, ExternalLink, MapPin, Check, Move, Plus, PenLine } from 'lucide-reac
 import { STATUS, formatDay, formatTicketId } from '../../lib/constants'
 import { MAP_CONF } from '../../lib/plantMap'
 import { AREA_MAP_COLORS } from '../../lib/plantMap/areas'
+import { compareMachineNames } from '../../lib/machineOrder'
 
 const STATUS_VAR = { ok: 'var(--color-green)', warn: 'var(--color-orange)', bad: 'var(--color-red)', none: 'var(--color-text-muted)' }
 const SEV_VAR = { critica: 'var(--color-red)', alta: 'var(--color-red)', media: 'var(--color-orange)', bassa: 'var(--color-text-muted)' }
@@ -169,7 +170,7 @@ function MachineRow({ info, onSelect }) {
   )
 }
 
-const sortByStatus = (a, b) => ({ bad: 0, warn: 1, ok: 2 })[a.status] - ({ bad: 0, warn: 1, ok: 2 })[b.status] || a.name.localeCompare(b.name)
+const sortByStatus = (a, b) => ({ bad: 0, warn: 1, ok: 2 })[a.status] - ({ bad: 0, warn: 1, ok: 2 })[b.status] || compareMachineNames(a.name, b.name)
 
 // ── viste ────────────────────────────────────────────────────────────
 

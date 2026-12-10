@@ -65,6 +65,12 @@ ha uno suo. `AREA_MAP_COLORS` è la tavolozza unica di mappa e Macchinari
 (`areaMapColor` dà la variante per il tema chiaro). Scrivere un contorno:
 `saveArea` di `usePlantMapData` (update diretto, admin-only per RLS della 023).
 
+## machineOrder.js
+Ordine dei macchinari negli elenchi: `sortMachines(list)` (ordine dell'ufficio,
+con le serie numerate come FV 1 … FV 35 una dopo l'altra) e
+`compareMachineNames` per gli ordinamenti per nome (FV 2 prima di FV 10).
+Mai ordinare le macchine con `sort_order` o `localeCompare` a mano.
+
 ## constants.js
 Enum condivisi: `ROLES`, `STATUS`, `SEVERITY`, `REPORT_TYPES`, `QUICK_TEMPLATES`.
 Helper: `formatDate(dateStr)`, `timeAgo(dateStr)`, e per le colonne strette `formatDay` (solo giorno) e `formatTime` (solo ora) — usali sempre, mai formattare date manualmente.
