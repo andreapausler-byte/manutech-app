@@ -236,7 +236,7 @@ export default function MediaLightbox({ images, initialIndex = 0, onClose }) {
   }
 
   return (
-    <div className="fixed inset-0 z-[90] bg-black/95 backdrop-blur-md flex flex-col animate-fade-in">
+    <div data-lightbox className="fixed inset-0 z-[90] bg-black/95 backdrop-blur-md flex flex-col animate-fade-in">
       {/* ═══ Header ═══ */}
       <div className="flex items-center justify-between px-4 py-3 relative z-10">
         {/* Left: counter */}

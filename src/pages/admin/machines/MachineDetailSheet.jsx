@@ -7,7 +7,7 @@ import { db } from '../../../lib/supabase'
 import { Badge } from '../../../components/ui'
 import {
   Edit, Trash2, FileText, Video, Cog, X, QrCode, Download, Camera,
-  Calendar, Hash, Factory, Building, ClipboardList, ChevronRight,
+  Calendar, Hash, Factory, Building, ClipboardList, ChevronRight, ChevronLeft,
   Wrench, Shield, Plus, Play, Upload, Activity, LayoutDashboard,
   AlertTriangle, Clock, Filter, Package, FolderOpen,
   Star, Sparkles, BookOpen, Image as ImageIcon, FileSignature, ShieldCheck, Archive,
@@ -664,6 +664,8 @@ export default function MachineDetailSheet({
   initialDocsFolder = null,
   onOpenAssistant,
   reindexing = false,
+  // Frecce per la macchina prima e dopo nell'elenco: { index, total, prev, next, keys }
+  nav = null, onNavigate, openedByArrows = false,
 }) {
   const navigate = useV6Navigate()
   // La foto della scheda, se no la prima della Galleria (v5.46)
@@ -705,9 +707,12 @@ export default function MachineDetailSheet({
       .finally(() => setAssessmentLoading(false))
   }, [sel?.id])
 
-  // Escape to close
+  // Escape to close. Con la galleria foto aperta, Escape chiude solo quella.
   useEffect(() => {
-    const handler = (e) => { if (e.key === 'Escape') onClose() }
+    const handler = (e) => {
+      if (e.key !== 'Escape' || document.querySelector('[data-lightbox]')) return
+      onClose()
+    }
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
   }, [onClose])
@@ -721,6 +726,32 @@ export default function MachineDetailSheet({
   const [docsFolder, setDocsFolder] = useState(initialDocsFolder)
   const [docsTypeFilter, setDocsTypeFilter] = useState('all')
   const handleDocsFolder = (id) => { setDocsFolder(id); setDocsTypeFilter('all'); setDetailTab('docs') }
+
+  // Macchina prima e dopo: frecce nella testata e tasti ← →. I tasti non
+  // valgono mentre si scrive, con la galleria foto aperta (le frecce lì
+  // sfogliano le foto) o con un'altra finestra sopra la scheda.
+  const goTo = (step) => {
+    if (!nav || !onNavigate || !(step < 0 ? nav.prev : nav.next)) return
+    onNavigate(step, docsFolder)
+  }
+  const navKeys = !!nav?.keys
+  const hasPrev = !!nav?.prev
+  const hasNext = !!nav?.next
+  useEffect(() => {
+    if (!navKeys || !onNavigate) return
+    const handler = (e) => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+      if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
+      if (e.target?.closest?.('input, textarea, select, [contenteditable="true"]')) return
+      if (document.querySelector('[data-lightbox]')) return
+      const step = e.key === 'ArrowLeft' ? -1 : 1
+      if (step < 0 ? !hasPrev : !hasNext) return
+      e.preventDefault()
+      onNavigate(step, docsFolder)
+    }
+    window.addEventListener('keydown', handler)
+    return () => window.removeEventListener('keydown', handler)
+  }, [navKeys, hasPrev, hasNext, onNavigate, docsFolder])
   const handleDocsFilter = (filter) => { setDocsFolder(null); setDocsTypeFilter(filter); setDetailTab('docs') }
   const filteredReports = useMemo(() => {
     if (reportFilter === 'all') return machineReports
@@ -745,8 +776,8 @@ export default function MachineDetailSheet({
 
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center" style={{ paddingTop: '5vh' }} onClick={onClose}>
-      <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" style={{ animation: 'fadeIn 0.2s ease' }} />
-      <div {...dragProps} className="relative bg-surface-1 border border-token rounded-2xl w-full animate-fade-in shadow-2xl overflow-hidden"
+      <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" style={openedByArrows ? undefined : { animation: 'fadeIn 0.2s ease' }} />
+      <div {...dragProps} className={`relative bg-surface-1 border border-token rounded-2xl w-full shadow-2xl overflow-hidden ${openedByArrows ? '' : 'animate-fade-in'}`}
         style={{ ...dragProps.style, maxWidth: 1200, height: '85vh', transform: `translate(${position.x}px, ${position.y}px)` }} onClick={e => e.stopPropagation()}>
 
         {/* ═══ HEADER ═══ */}
@@ -771,6 +802,30 @@ export default function MachineDetailSheet({
             )}
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
+            {nav && (
+              <div className="flex items-center rounded-lg border border-token bg-surface-1" style={{ marginRight: 8 }}>
+                <button onClick={() => goTo(-1)} disabled={!nav.prev}
+                  className="flex items-center gap-1 rounded-l-lg text-sm font-medium text-muted hover:text-themed hover:bg-white/10 transition-all disabled:opacity-30 disabled:pointer-events-none"
+                  style={{ padding: '6px 8px' }}
+                  title={nav.prev ? `Macchina precedente: ${nav.prev.name} (tasto ←)` : 'È la prima dell\'elenco'}
+                  aria-label={nav.prev ? `Macchina precedente: ${nav.prev.name}` : 'Nessuna macchina precedente'}>
+                  <ChevronLeft size={16} className="shrink-0" />
+                  {nav.prev && <span className="hidden xl:inline truncate" style={{ maxWidth: 130 }}>{nav.prev.name}</span>}
+                </button>
+                <span className="text-xs text-faint font-mono tabular-nums border-x border-token" style={{ padding: '6px 8px' }}
+                  title="Posizione nell'elenco dei macchinari">
+                  {nav.index + 1} di {nav.total}
+                </span>
+                <button onClick={() => goTo(1)} disabled={!nav.next}
+                  className="flex items-center gap-1 rounded-r-lg text-sm font-medium text-muted hover:text-themed hover:bg-white/10 transition-all disabled:opacity-30 disabled:pointer-events-none"
+                  style={{ padding: '6px 8px' }}
+                  title={nav.next ? `Macchina successiva: ${nav.next.name} (tasto →)` : 'È l\'ultima dell\'elenco'}
+                  aria-label={nav.next ? `Macchina successiva: ${nav.next.name}` : 'Nessuna macchina successiva'}>
+                  {nav.next && <span className="hidden xl:inline truncate" style={{ maxWidth: 130 }}>{nav.next.name}</span>}
+                  <ChevronRight size={16} className="shrink-0" />
+                </button>
+              </div>
+            )}
             <button onClick={() => onDownloadQR(sel)} className="flex items-center gap-1.5 px-3! py-2! rounded-lg text-sm font-medium text-muted hover:text-violet-400 hover:bg-violet-400/10 transition-all" title="Scarica QR Code">
               <QrCode size={15} />
             </button>
