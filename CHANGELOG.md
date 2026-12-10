@@ -8,7 +8,7 @@ Il formato segue [Keep a Changelog](https://keepachangelog.com/it/1.1.0/) e il v
 
 ## [Unreleased] — v5.49 — Chiusura a pulsanti: causa, azione, ore · porte chiuse sui dati
 
-Migration: **077, 075, 076 da eseguire subito**, in quest'ordine. Non dipendono dal merge e l'app non cambia. Poi la **074** (con il file facoltativo dello storico) prima del merge. Cambiano due Edge Function, `extract-ticket-fields` e `mcp`: le pubblica il merge su `master`. Istruzioni in `docs/MIGRATION-074.md` … `MIGRATION-077.md`. Verifica del riepilogo macchinari e piano a fasi in `docs/proposals/2026-12-10-macchinari-gerarchia-e-chiusura.md`.
+Migration: **077, 075, 076, 078 da eseguire subito**, in quest'ordine. Non dipendono dal merge e l'app non cambia. Poi la **074** (con il file facoltativo dello storico) prima del merge. Cambiano due Edge Function, `extract-ticket-fields` e `mcp`: le pubblica il merge su `master`. Istruzioni in `docs/MIGRATION-074.md` … `MIGRATION-078.md`. Verifica del riepilogo macchinari e piano a fasi in `docs/proposals/2026-12-10-macchinari-gerarchia-e-chiusura.md`.
 
 ### Added
 - **Il tecnico chiude con tre tocchi**:
@@ -40,12 +40,16 @@ Migration: **077, 075, 076 da eseguire subito**, in quest'ordine. Non dipendono 
   - carica solo chi è attivo in un'org;
   - nessuno cancella dall'API;
   - i link dei file restano uguali.
+- **078 — La vista `reports_with_planning`.** Girava con i permessi del proprietario, e `anon` poteva leggerla: con la sola chiave pubblica, senza account, si leggevano tutte le segnalazioni, con descrizioni, nomi e link delle foto. Ora:
+  - la vista gira con i permessi di chi legge (`security_invoker`);
+  - `anon` non la legge;
+  - `check_maintenance_deadlines` la lancia solo pg_cron.
 
 ### Note tecniche
 - Migration 074: `closure_cause_code`, `closure_action_code`, `closure_codes_source` su `reports`, con CHECK sui valori e un indice per i guasti ripetuti. `get_optimization_dashboard` dà `mttr_basis: 'closure_hours'` e `closures_without_code`.
-- 075, 076 e 077 provate su Postgres 16 con le funzioni, i trigger e le policy del database del 10/12:
+- 075, 076, 077 e 078 provate su Postgres 16 con le funzioni, i trigger e le policy del database del 10/12:
   - prima, i buchi si riproducono;
-  - dopo, 49 + 45 casi come previsto;
+  - dopo, 49 + 45 + 6 casi come previsto (075, 077 + 076, 078);
   - le migration sono rieseguibili;
   - il rollback torna identico allo stato di partenza.
 - Da sapere: la Edge Function `signup-org` è pubblicata ma oggi si ferma al primo passo (mancano le 032-035). Se un giorno si eseguono, va rivista insieme a loro.

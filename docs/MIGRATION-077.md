@@ -55,6 +55,7 @@ Vanno eseguite tutte e tre, **in quest'ordine**, subito. Non dipendono dal merge
 1. `supabase/migrations/077_invite_only_membership.sql`
 2. `supabase/migrations/075_close_open_rls.sql`
 3. `supabase/migrations/076_close_attachments_storage.sql`
+4. `supabase/migrations/078_reports_view_invoker.sql`: trovata dopo, dal controllo di sicurezza di Supabase (`MIGRATION-078.md`)
 
 Per ciascuna: copia tutto → Supabase → **SQL Editor** → **New query** → incolla → **Run**. Risultato atteso: `Success. No rows returned`. Gli avvisi «… does not exist, skipping» sono normali.
 
