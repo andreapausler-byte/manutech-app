@@ -69,6 +69,12 @@ export default function AdminMachines({ onOpenAssistant, initialMachineId }) {
   // «cosa manca» della card: un clic sullo schema elettrico spento porta
   // dritto in Schemi Elettrici).
   const [initialDocsFolder, setInitialDocsFolder] = useState(null)
+  // Scheda aperta con le frecce (non dalla lista): lo sfondo non si
+  // ridisegna, così il passaggio da una macchina all'altra non lampeggia.
+  const [detailByArrows, setDetailByArrows] = useState(false)
+  // Ultima macchina chiesta: con le frecce le risposte possono arrivare in
+  // disordine, vale solo quella dell'ultima.
+  const detailRequest = useRef(null)
 
   // Report detail
   const [selectedReport, setSelectedReport] = useState(null)
@@ -186,11 +192,16 @@ export default function AdminMachines({ onOpenAssistant, initialMachineId }) {
   }
 
   // ── Detail ──
-  const openDetail = async (machine, tab = 'overview', docsFolder = null) => {
-    setSel(machine); setDetailTab(tab); setInitialDocsFolder(docsFolder)
+  const openDetail = async (machine, tab = 'overview', docsFolder = null, byArrows = false) => {
+    detailRequest.current = machine.id
+    setSel(machine); setDetailTab(tab); setInitialDocsFolder(docsFolder); setDetailByArrows(byArrows)
+    // Mai i piani o i pezzi della macchina di prima sotto il nome di questa
+    setQrDataUrl(null); setPlans([]); setLogs([]); setComponents([]); setPlanLastLogs({})
     const [url, p, l, comp] = await Promise.all([generateQR(machine), db.getMaintenancePlans(machine.id), db.getMaintenanceLogs(machine.id), db.getMachineComponents(machine.id)])
+    if (detailRequest.current !== machine.id) return
     setQrDataUrl(url); setPlans(p); setLogs(l); setComponents(comp)
     const entries = await Promise.all(p.map(plan => db.getLastLogForPlan(plan.id).then(log => [plan.id, log])))
+    if (detailRequest.current !== machine.id) return
     setPlanLastLogs(Object.fromEntries(entries))
   }
 
@@ -621,6 +632,28 @@ export default function AdminMachines({ onOpenAssistant, initialMachineId }) {
     return groups
   }, [filtered, areas, search])
 
+  // ── Frecce della scheda ──
+  // Si scorre nell'ordine in cui le macchine si vedono: area per area, e con
+  // una ricerca attiva solo tra i risultati. Si resta sullo stesso tab (e
+  // nella stessa cartella dei documenti), per confrontare macchina con macchina.
+  const browseOrder = useMemo(
+    () => (hasAreas ? groupedMachines.flatMap(g => g.machines) : filtered),
+    [hasAreas, groupedMachines, filtered]
+  )
+  const selIndex = sel ? browseOrder.findIndex(m => m.id === sel.id) : -1
+  const detailNav = selIndex >= 0 && browseOrder.length > 1 ? {
+    index: selIndex,
+    total: browseOrder.length,
+    prev: browseOrder[selIndex - 1] || null,
+    next: browseOrder[selIndex + 1] || null,
+    // Con un'altra finestra aperta sopra la scheda le frecce non spostano niente
+    keys: !selectedReport && !openLog && !showForm && !showAreaManager && !showPlanForm && !showLogForm && !showCSVImport && !showComponentForm,
+  } : null
+  const goToMachine = (step, docsFolder = null) => {
+    const target = browseOrder[selIndex + step]
+    if (target) openDetail(target, detailTab, detailTab === 'docs' ? docsFolder : null, true)
+  }
+
   // ── Card macchina ──
   // In alto la foto (o la macchina 3D se manca) con lo stato vero:
   // operativa, o quante segnalazioni aperte. Sotto nome, costruttore e la
@@ -901,6 +934,7 @@ export default function AdminMachines({ onOpenAssistant, initialMachineId }) {
           components={components}
           detailTab={detailTab} setDetailTab={setDetailTab}
           onClose={() => setSel(null)} onEdit={openEdit} onDelete={(id) => { remove(id) }} onDownloadQR={downloadQR}
+          nav={detailNav} onNavigate={goToMachine} openedByArrows={detailByArrows}
           onOpenReport={(report) => setSelectedReport(report)}
           onOpenPlanForm={openPlanForm} onDeletePlan={deletePlan}
           onOpenLogForm={openLogForm} onEditLog={(log) => openLogForm(null, log)} onDeleteLog={deleteLog} onOpenLog={setOpenLog} onHandleCSVFile={handleCSVFile}

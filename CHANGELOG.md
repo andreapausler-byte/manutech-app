@@ -6,6 +6,20 @@ Il formato segue [Keep a Changelog](https://keepachangelog.com/it/1.1.0/) e il v
 
 ---
 
+## [Unreleased] — v5.51 — Scheda macchina: avanti e indietro senza chiuderla
+
+Nessuna migration, nessuna Edge Function: cambia solo la console.
+
+### Added
+- **Frecce nella scheda della macchina** (console, Macchinari). Nella testata ci sono «‹ macchina prima», la posizione («15 di 70») e «macchina dopo ›». I nomi si vedono sugli schermi larghi; su quelli stretti restano nel suggerimento al passaggio del mouse. Funzionano anche i tasti ← →.
+  - Si scorre nell'ordine in cui le macchine si vedono: area per area, e con una ricerca attiva solo tra i risultati.
+  - Si resta sullo stesso tab, e in Documentazione nella stessa cartella: si confrontano le schede una dopo l'altra (cosa manca, dati di targa, piani).
+  - I tasti non spostano niente mentre si scrive, con la galleria foto aperta (lì sfogliano le foto) o con un'altra finestra sopra la scheda (segnalazione, intervento, moduli).
+  - Il passaggio non fa lampeggiare lo sfondo. La scheda non mostra mai, nemmeno per un attimo, i piani o i pezzi della macchina di prima: le risposte arrivate in ritardo si scartano.
+
+### Fixed
+- Con la galleria foto aperta sopra la scheda, Esc chiudeva anche la scheda. Ora chiude solo la galleria.
+
 ## [Unreleased] — v5.50 — Le serie di macchine una dopo l'altra
 
 Nessuna migration, nessuna Edge Function: cambia solo l'app.
