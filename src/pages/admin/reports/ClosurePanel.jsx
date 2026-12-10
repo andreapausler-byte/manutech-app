@@ -16,7 +16,11 @@
 import { useState } from 'react'
 import { Wrench, XCircle, Pencil, Plus, AlertTriangle, Check } from 'lucide-react'
 import { formatDate, timeAgo, isTerminalStatus } from '../../../lib/constants'
-import { getClosure, hasClosureData, isClosureIncomplete, closedAtOf } from '../../../lib/closure'
+import { getClosure, hasClosureData, isClosureIncomplete, closedAtOf, closureCauseText, closureActionText } from '../../../lib/closure'
+import {
+  suggestClosureCodes, detailText, closureTextsForSave, closureFormMissing, causeInfo, actionInfo,
+} from '../../../lib/closureCodes'
+import ClosureCodePicker from '../../../components/reports/ClosureCodePicker'
 import { useClosureEdit } from '../../../hooks/useClosureEdit'
 import ClosureHelpful from '../../../components/reports/ClosureHelpful'
 import ClosureDocsPicker from '../../../components/reports/ClosureDocsPicker'
@@ -47,7 +51,7 @@ export default function ClosurePanel({ report, user, components = [], canEdit, o
   const incomplete = isClosureIncomplete(report)
   const archivedWithoutWork = report.status === 'chiuso' && !hasData
   const reopened = !terminal && hasData
-  const { saving, saveEdit, addNote, removeDoc } = useClosureEdit(user)
+  const { saving, saveEdit, addNote, removeDoc, confirmCodes } = useClosureEdit(user)
   const [mode, setMode] = useState('view') // 'view' | 'edit' | 'note'
   const [form, setForm] = useState(null)
   const [note, setNote] = useState('')
@@ -55,25 +59,41 @@ export default function ClosurePanel({ report, user, components = [], canEdit, o
 
   if (!hasData && !terminal) return null
 
+  // Una chiusura di prima della v5.49: i pulsanti si propongono dal testo,
+  // e l'admin conferma o cambia.
   const startEdit = () => {
+    const guess = !closure.causeCode && !closure.actionCode
+      ? suggestClosureCodes(closure.rootCause, closure.action)
+      : null
+    const causeCode = closure.causeCode || guess?.cause || null
+    const actionCode = closure.actionCode || guess?.action || null
     setForm({
+      causeCode,
+      actionCode,
       hours: closure.hours != null ? String(closure.hours) : '',
+      causeText: detailText(closure.rootCause, causeCode, 'cause'),
+      actionText: detailText(closure.action, actionCode, 'action'),
       parts: closure.parts || '',
-      rootCause: closure.rootCause || '',
-      action: closure.action || '',
       componentId: report.component_id || '',
+      suggested: guess,
     })
     setMode('edit')
   }
 
+  const editMissing = form
+    ? closureFormMissing({ causeCode: form.causeCode, actionCode: form.actionCode, hours: form.hours, requireHours: false })
+    : []
+
   const submitEdit = async () => {
-    if (!form.rootCause.trim()) return
+    if (editMissing.length) return
     const hours = parseFloat(form.hours)
     const data = {
       closure_hours: Number.isFinite(hours) ? hours : null,
       closure_parts: form.parts.trim() || null,
-      closure_root_cause: form.rootCause.trim(),
-      closure_action: form.action.trim() || null,
+      ...closureTextsForSave(form),
+      closure_cause_code: form.causeCode,
+      closure_action_code: form.actionCode,
+      closure_codes_source: 'manuale',
     }
     // Senza l'elenco dei pezzi il pezzo non si tocca (vedi useClosureEdit).
     if (components.length > 0) {
@@ -102,15 +122,25 @@ export default function ClosurePanel({ report, user, components = [], canEdit, o
     setMode('view')
   }
 
+  const submitConfirmCodes = async () => {
+    const updated = await confirmCodes(report)
+    if (updated) onUpdate(updated)
+  }
+
   const submitRemoveDoc = async (doc) => {
     const updated = await removeDoc(report, doc)
     if (updated) onUpdate(updated)
   }
 
+  const causeText = closureCauseText(closure)
+  const actionText = closureActionText(closure)
   const missing = [
-    !closure.rootCause && 'la causa radice',
-    !closure.action && "l'azione correttiva",
+    !causeText && 'la causa',
+    !actionText && "l'azione",
   ].filter(Boolean)
+  const cause = causeInfo(closure.causeCode)
+  const action = actionInfo(closure.actionCode)
+  const inferred = closure.codesSource === 'storico' && (cause || action)
   const tone = archivedWithoutWork
     ? { border: 'var(--color-border)', bg: 'var(--color-surface-2)', text: 'var(--color-text-muted)' }
     : incomplete
@@ -144,20 +174,18 @@ export default function ClosurePanel({ report, user, components = [], canEdit, o
 
       {mode === 'edit' && form ? (
         <div className="flex flex-col gap-3">
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className={fieldLabel} style={{ marginBottom: 4 }}>Ore lavoro</label>
-              <input type="number" step="0.5" min="0" value={form.hours}
-                onChange={e => setForm(f => ({ ...f, hours: e.target.value }))}
-                placeholder="es. 2.5" className={inputCls} style={inputPad} />
-            </div>
-            <div>
-              <label className={fieldLabel} style={{ marginBottom: 4 }}>Ricambi utilizzati</label>
-              <input type="text" value={form.parts}
-                onChange={e => setForm(f => ({ ...f, parts: e.target.value }))}
-                placeholder="es. Cuscinetto SKF 6205" className={inputCls} style={inputPad} />
-            </div>
-          </div>
+          <ClosureCodePicker compact requireHours={false}
+            causeCode={form.causeCode} actionCode={form.actionCode} hours={form.hours}
+            suggested={form.suggested}
+            onChange={patch => setForm(f => ({
+              ...f, ...patch,
+              suggested: {
+                ...(f.suggested || {}),
+                ...('causeCode' in patch ? { cause: null } : {}),
+                ...('actionCode' in patch ? { action: null } : {}),
+              },
+            }))}
+            disabled={saving} />
           {components.length > 0 && (
             <div>
               <label className={fieldLabel} style={{ marginBottom: 4 }}>Pezzo interessato</label>
@@ -172,22 +200,31 @@ export default function ClosurePanel({ report, user, components = [], canEdit, o
             </div>
           )}
           <div>
-            <label className={fieldLabel} style={{ marginBottom: 4 }}>Causa radice *</label>
-            <textarea value={form.rootCause} rows={2}
-              onChange={e => setForm(f => ({ ...f, rootCause: e.target.value }))}
-              placeholder="Cosa ha causato il problema?"
+            <label className={fieldLabel} style={{ marginBottom: 4 }}>Perché è successo (facoltativo)</label>
+            <textarea value={form.causeText} rows={2}
+              onChange={e => setForm(f => ({ ...f, causeText: e.target.value }))}
+              placeholder="Se serve qualcosa in più del pulsante"
               className={`${inputCls} resize-none`} style={inputPad} />
           </div>
-          <div>
-            <label className={fieldLabel} style={{ marginBottom: 4 }}>Azione correttiva</label>
-            <textarea value={form.action} rows={2}
-              onChange={e => setForm(f => ({ ...f, action: e.target.value }))}
-              placeholder="Cosa è stato fatto per risolvere?"
-              className={`${inputCls} resize-none`} style={inputPad} />
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className={fieldLabel} style={{ marginBottom: 4 }}>Cosa è stato fatto (facoltativo)</label>
+              <textarea value={form.actionText} rows={2}
+                onChange={e => setForm(f => ({ ...f, actionText: e.target.value }))}
+                placeholder="In dettaglio"
+                className={`${inputCls} resize-none`} style={inputPad} />
+            </div>
+            <div>
+              <label className={fieldLabel} style={{ marginBottom: 4 }}>Ricambi utilizzati</label>
+              <input type="text" value={form.parts}
+                onChange={e => setForm(f => ({ ...f, parts: e.target.value }))}
+                placeholder="es. Cuscinetto SKF 6205" className={inputCls} style={inputPad} />
+            </div>
           </div>
           <p className="text-[11px] text-faint">Lo stato non cambia. In cronologia resta cosa c'era prima.</p>
           <div className="flex gap-2">
-            <button onClick={submitEdit} disabled={saving || !form.rootCause.trim()}
+            <button onClick={submitEdit} disabled={saving || editMissing.length > 0}
+              title={editMissing.length ? `Manca ${editMissing.join(', ')}` : undefined}
               className="flex-1 flex items-center justify-center gap-1.5 rounded-xl text-sm font-bold bg-emerald-600 text-white hover:bg-emerald-700 transition-all disabled:opacity-50"
               style={{ padding: '9px 0' }}>
               <Check size={14} /> Salva modifiche
@@ -212,8 +249,33 @@ export default function ClosurePanel({ report, user, components = [], canEdit, o
                 <Field label="Ore" value={closure.hours != null ? `${closure.hours}h` : '—'} mono />
                 <Field label="Ricambi" value={closure.parts || 'Nessuno indicato'} />
               </div>
-              {closure.rootCause && <Field label="Causa radice" value={closure.rootCause} />}
-              {closure.action && <Field label="Azione correttiva" value={closure.action} />}
+              {causeText && <Field label="Causa" value={causeText} />}
+              {actionText && <Field label="Cosa è stato fatto" value={actionText} />}
+            </div>
+          )}
+          {/* Classificazione storica (074): pulsanti dedotti dal testo di una
+              chiusura vecchia. L'admin li conferma o li corregge. */}
+          {inferred && (
+            <div className="rounded-lg flex items-center gap-2"
+              style={{ marginTop: 10, padding: '8px 10px', background: 'var(--color-surface-2)', border: '1px dashed var(--color-border)' }}>
+              <span className="flex-1 text-xs text-secondary" style={{ lineHeight: 1.4 }}>
+                Causa e azione dedotte dal testo della chiusura
+                {cause ? ` (${cause.label}` : ' ('}{action ? `${cause ? ' · ' : ''}${action.label})` : ')'}: giuste?
+              </span>
+              {allowEdit && (
+                <>
+                  <button onClick={submitConfirmCodes} disabled={saving}
+                    className="text-xs font-bold rounded-md bg-emerald-600 text-white hover:bg-emerald-700 shrink-0 disabled:opacity-50"
+                    style={{ padding: '5px 10px' }}>
+                    Sì
+                  </button>
+                  <button onClick={startEdit} disabled={saving}
+                    className="text-xs font-semibold rounded-md bg-surface-1 text-secondary hover:text-themed shrink-0"
+                    style={{ padding: '5px 10px', border: '1px solid var(--color-border)' }}>
+                    Correggi
+                  </button>
+                </>
+              )}
             </div>
           )}
           {incomplete && (

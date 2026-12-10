@@ -337,6 +337,8 @@ Rispondi SOLO con un oggetto JSON valido conforme a questo schema, nessun
 altro testo, nessun markdown, nessun code fence:
 
 {
+  "closure_cause_code": "usura" | "rottura" | "elettrico" | "regolazione" | "errore_uso" | "altro" | null,
+  "closure_action_code": "sostituito" | "riparato" | "regolato" | "pulito" | "ripristinato" | "altro" | null,
   "closure_hours": number | null,
   "closure_parts": string | null,
   "closure_root_cause": string | null,
@@ -346,6 +348,18 @@ altro testo, nessun markdown, nessun code fence:
 }
 
 Regole:
+- "closure_cause_code": il pulsante della causa che il Tecnico confermerà.
+  "usura" = consumato dal lavoro o dal tempo (guarnizioni, cuscinetti,
+  tenute). "rottura" = rotto, piegato, scoppiato. "elettrico" = guasto
+  elettrico o di sensori/PLC (fusibile, cavo, sensore, inverter).
+  "regolazione" = spostato, starato, allentato, disallineato.
+  "errore_uso" = macchina usata nel modo sbagliato. "altro" = nessuna delle
+  precedenti. Null se il Tecnico non dice niente sulla causa.
+- "closure_action_code": il pulsante dell'azione. "sostituito" = pezzo
+  cambiato con uno nuovo. "riparato" = aggiustato senza cambiarlo.
+  "regolato" = registrato, tarato, rimesso in posizione. "pulito" = pulizia,
+  lavaggio, disostruzione. "ripristinato" = riavvio, reset, riarmo.
+  "altro" = nessuna delle precedenti. Null se non si capisce.
 - "closure_hours": ore lavoro (può essere decimale: 1.5 = 1h30min). Es.
   "ci ho messo due ore" → 2. "Mezza giornata" → 4. Null se non menzionato.
 - "closure_parts": ricambi utilizzati durante l'intervento, testo libero
@@ -553,6 +567,16 @@ function parseTechUpdate(raw: string) {
   }
 }
 
+// Pulsanti della chiusura (migration 074, src/lib/closureCodes.js): un
+// codice fuori elenco vale null, l'app propone allora dal testo.
+const CLOSURE_CAUSE_CODES = ['usura', 'rottura', 'elettrico', 'regolazione', 'errore_uso', 'altro']
+const CLOSURE_ACTION_CODES = ['sostituito', 'riparato', 'regolato', 'pulito', 'ripristinato', 'altro']
+
+function oneOf(v: unknown, allowed: string[]): string | null {
+  const s = typeof v === 'string' ? v.trim().toLowerCase() : ''
+  return allowed.includes(s) ? s : null
+}
+
 function parseTechClose(raw: string) {
   const p = safeParse(raw)
   if (!p) return null
@@ -560,6 +584,8 @@ function parseTechClose(raw: string) {
     ? p.closure_hours
     : parseFloat(String(p.closure_hours ?? ''))
   return {
+    closure_cause_code: oneOf(p.closure_cause_code, CLOSURE_CAUSE_CODES),
+    closure_action_code: oneOf(p.closure_action_code, CLOSURE_ACTION_CODES),
     closure_hours: Number.isFinite(hours) ? Math.max(0, hours) : null,
     closure_parts: asString(p.closure_parts, 500),
     closure_root_cause: asString(p.closure_root_cause, 500),

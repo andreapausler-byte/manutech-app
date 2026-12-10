@@ -146,7 +146,8 @@ export const auth = {
     const emailLower = (email || '').trim().toLowerCase()
     if (!emailLower || !name?.trim()) throw new Error('Email e nome obbligatori')
     const existing = users.find(u => u.email?.toLowerCase() === emailLower)
-    if (existing && existing.status === 'active') throw new Error('Esiste già un utente attivo con questa email')
+    // Come invite_user (077): si può invitare un profilo attivo che non è mai entrato (fornitori)
+    if (existing && existing.status === 'active' && existing.password) throw new Error('Esiste già un utente attivo con questa email')
     const token = demoToken()
     const expires = new Date(Date.now() + expiresHours * 3600 * 1000).toISOString()
     if (existing) {

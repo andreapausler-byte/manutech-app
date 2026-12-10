@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo } from 'react'
 import { useDraggable } from '../../../hooks/useDraggable'
 import { STATUS, SEVERITY, timeAgo, isReportOpen, isTerminalStatus } from '../../../lib/constants'
-import { getClosure, closureOutcome } from '../../../lib/closure'
+import { getClosure, closureOutcome, closureCauseText, closureActionText } from '../../../lib/closure'
 import { useV6Navigate } from '../../../contexts/V6NavigateContext'
 import { db } from '../../../lib/supabase'
 import { Badge } from '../../../components/ui'
@@ -640,9 +640,9 @@ function ResolutionLine({ report }) {
   const c = getClosure(report)
   return (
     <p className="text-[11px] line-clamp-2 leading-relaxed" style={{ color: 'var(--color-text-secondary)' }}>
-      <span style={{ color: 'var(--color-text-faint)' }}>Causa:</span> {c.rootCause || <em className="text-faint">non indicata</em>}
+      <span style={{ color: 'var(--color-text-faint)' }}>Causa:</span> {closureCauseText(c) || <em className="text-faint">non indicata</em>}
       {' · '}
-      <span style={{ color: 'var(--color-text-faint)' }}>Azione:</span> {c.action || <em className="text-faint">non indicata</em>}
+      <span style={{ color: 'var(--color-text-faint)' }}>Azione:</span> {closureActionText(c) || <em className="text-faint">non indicata</em>}
       {outcome === 'da_completare' && <span style={{ color: '#f59e0b' }}> · da completare</span>}
     </p>
   )

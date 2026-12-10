@@ -6,6 +6,56 @@ Il formato segue [Keep a Changelog](https://keepachangelog.com/it/1.1.0/) e il v
 
 ---
 
+## [Unreleased] — v5.49 — Chiusura a pulsanti: causa, azione, ore · porte chiuse sui dati
+
+Migration: **077, 075, 076, 078 da eseguire subito**, in quest'ordine. Non dipendono dal merge e l'app non cambia. Poi la **074** (con il file facoltativo dello storico) prima del merge. Cambiano due Edge Function, `extract-ticket-fields` e `mcp`: le pubblica il merge su `master`. Istruzioni in `docs/MIGRATION-074.md` … `MIGRATION-078.md`. Verifica del riepilogo macchinari e piano a fasi in `docs/proposals/2026-12-10-macchinari-gerarchia-e-chiusura.md`.
+
+### Added
+- **Il tecnico chiude con tre tocchi**:
+  - **causa**: Usura · Rottura · Elettrico/sensore · Regolazione · Errore d'uso · Altro;
+  - **azione**: Sostituito · Riparato · Regolato · Pulito · Ripristinato · Altro;
+  - **ore**: 30′ · 1h · 2h · 4h · Altro.
+
+  La nota (scritta o dettata) è facoltativa. Vale in tutte le chiusure: scheda della segnalazione sul telefono, «Risolvi» dalla scheda macchina, chiusura vocale, pannello di chiusura in console. Componente unico `ClosureCodePicker`, codici in `lib/closureCodes.js`.
+- **Una riga di analisi solo quando serve**: se lo stesso guasto (stessa causa, stessa macchina, stesso pezzo se c'è) si ripete entro 30 giorni, o se la macchina ha criticità alta. Negli altri casi l'app non chiede niente (`useClosureContext`, `findRepeatedFailure`, `analysisRequirement`).
+- **La chiusura vocale propone causa e azione** da quello che il tecnico ha detto (`extract-ticket-fields`). Lui le conferma con un tocco, e restano segnate «Dal vocale, confermati».
+- **Storico classificato** (`074_closure_codes_history.sql`, facoltativo): 198 chiusure vecchie ricevono causa e azione dedotte dal testo, segnate «Dedotte dal testo» perché l'admin le confermi. Non tocca `updated_at`.
+- MCP: `get_report` restituisce anche i codici di chiusura e da dove vengono.
+
+### Changed
+- **MTTR = ore di lavoro dichiarate in chiusura**, non più la vita del ticket. Negli ultimi 90 giorni il numero passa da 1163 ore a 1,9 ore: il primo misurava l'attesa.
+- **«Cause dei guasti»** in Ottimizzazione si contano sui codici, con ore di lavoro e numero di macchine per causa. Le chiusure senza codice si contano a parte. Il nome ISO 14224 di ogni causa si vede passando il mouse, solo lato admin.
+- Causa e azione mostrate in archivio, scheda macchina e dettaglio: il nome del pulsante, più la nota se dice qualcosa in più.
+- Invito di un profilo attivo che non ha mai fatto login (fornitori, tecnici di marzo): ora si può, anche in demo.
+
+### Security
+- **077 — Si entra solo su invito.** Prima, a ogni nuovo account Supabase nasceva un profilo attivo con ruolo e organizzazione scelti dal client. «Crea una nuova organizzazione» rendeva chiunque admin di Birra Amarcord. Iscriversi con l'email di un fornitore dava il suo profilo. Un account senza profilo poteva crearsene uno.
+  - Ora `handle_new_user` non crea niente.
+  - `resolve_my_profile` riconosce solo l'account agganciato.
+  - Il profilo nasce da `invite_user` e si aggancia con `accept_invite`.
+  - `get_my_*` rispondono solo per i profili attivi.
+  - Su `users`, creare, cancellare e modificare gli altri è solo dell'admin, nella sua org. Nessuno si cambia da solo ruolo, org, login o stato.
+- **075 — Segnalazioni, chat, storico e notifiche per organizzazione.** Tolte le policy `allow_all_*` create a mano, aperte a qualunque account. Annullavano anche «cancella solo l'admin».
+- **076 — File.** Prima qualunque account poteva cancellare tutti i file del bucket `attachments`, e chiunque, anche senza account, poteva elencarli. Ora:
+  - carica solo chi è attivo in un'org;
+  - nessuno cancella dall'API;
+  - i link dei file restano uguali.
+- **078 — La vista `reports_with_planning`.** Girava con i permessi del proprietario, e `anon` poteva leggerla: con la sola chiave pubblica, senza account, si leggevano tutte le segnalazioni, con descrizioni, nomi e link delle foto. Ora:
+  - la vista gira con i permessi di chi legge (`security_invoker`);
+  - `anon` non la legge;
+  - `check_maintenance_deadlines` la lancia solo pg_cron.
+
+### Note tecniche
+- Migration 074: `closure_cause_code`, `closure_action_code`, `closure_codes_source` su `reports`, con CHECK sui valori e un indice per i guasti ripetuti. `get_optimization_dashboard` dà `mttr_basis: 'closure_hours'` e `closures_without_code`.
+- 075, 076, 077 e 078 provate su Postgres 16 con le funzioni, i trigger e le policy del database del 10/12:
+  - prima, i buchi si riproducono;
+  - dopo, 49 + 45 + 6 casi come previsto (075, 077 + 076, 078);
+  - le migration sono rieseguibili;
+  - il rollback torna identico allo stato di partenza.
+- Da sapere: la Edge Function `signup-org` è pubblicata ma oggi si ferma al primo passo (mancano le 032-035). Se un giorno si eseguono, va rivista insieme a loro.
+
+---
+
 ## [Unreleased] — v5.48 — Claude registra gli interventi eseguiti (MCP `log_maintenance`)
 
 Nessuna migration. Cambia solo la Edge Function `mcp`: va pubblicata (il merge su `master` la pubblica da solo, workflow *Deploy Supabase Edge Functions*).

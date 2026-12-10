@@ -6,8 +6,16 @@ import { useToast } from '../../hooks/useToast'
 import { useHaptic } from '../../hooks/useHaptic'
 import VoiceRecorder from './VoiceRecorder'
 import VoiceReviewShell from './VoiceReviewShell'
+import ClosureCodePicker, { ClosureAnalysisBox } from '../reports/ClosureCodePicker'
+import { useClosureContext } from '../../hooks/useClosureContext'
+import {
+  isCauseCode, isActionCode, suggestClosureCodes, detailText, closureTextsForSave,
+  closureFormMissing, findRepeatedFailure, analysisRequirement, closureSummary,
+} from '../../lib/closureCodes'
 
 const DEFAULT_FIELDS = {
+  closure_cause_code: null,
+  closure_action_code: null,
   closure_hours: null,
   closure_parts: null,
   closure_root_cause: null,
@@ -19,6 +27,11 @@ const DEFAULT_FIELDS = {
 /**
  * VoiceCloseFlow — chiusura ticket vocale con estrazione campi closure.
  * Imposta status='risolta' e popola closure_hours/parts/root_cause/action.
+ *
+ * Dalla v5.49 la revisione è la chiusura a pulsanti (ClosureCodePicker):
+ * causa e azione arrivano proposte dall'estrazione (`closure_cause_code`,
+ * `closure_action_code`) o, se mancano, dal testo trascritto; il tecnico
+ * conferma con un tocco. Quello che ha detto resta nelle note.
  */
 export default function VoiceCloseFlow({ report, user, onClose, onApplied }) {
   const toast = useToast()
@@ -88,13 +101,27 @@ export default function VoiceCloseFlow({ report, user, onClose, onApplied }) {
   return null
 }
 
-function buildFormFromFields(fields) {
+// I pulsanti proposti: quelli dell'estrazione, se validi; altrimenti
+// dedotti dal testo che l'estrazione ha tirato fuori.
+function proposalFromFields(fields) {
+  const guess = suggestClosureCodes(fields?.closure_root_cause, fields?.closure_action)
   return {
-    closure_hours: fields?.closure_hours != null ? String(fields.closure_hours) : '',
+    cause: isCauseCode(fields?.closure_cause_code) ? fields.closure_cause_code : guess.cause,
+    action: isActionCode(fields?.closure_action_code) ? fields.closure_action_code : guess.action,
+  }
+}
+
+function buildFormFromFields(fields) {
+  const proposal = proposalFromFields(fields)
+  return {
+    causeCode: proposal.cause,
+    actionCode: proposal.action,
+    hours: fields?.closure_hours != null ? String(fields.closure_hours) : '',
+    causeText: detailText(fields?.closure_root_cause, proposal.cause, 'cause'),
+    actionText: detailText(fields?.closure_action, proposal.action, 'action'),
     closure_parts: fields?.closure_parts || '',
-    closure_root_cause: fields?.closure_root_cause || '',
-    closure_action: fields?.closure_action || '',
     test_eseguiti: fields?.test_eseguiti || '',
+    suggested: proposal,
   }
 }
 
@@ -102,6 +129,7 @@ function ReviewForm({ fields, transcription, setTranscription, transcribing, aud
   const [form, setForm] = useState(() => buildFormFromFields(fields))
   const [media, setMedia] = useState([])
   const [loading, setLoading] = useState(false)
+  const ctx = useClosureContext({ machineId: report.machine_id || null })
 
   // Auto-popola il form quando fields arrivano dopo l'apertura della review
   // (PR 3 Fase 0). Una volta toccato dall'utente, non si rehydrata più.
@@ -116,22 +144,50 @@ function ReviewForm({ fields, transcription, setTranscription, transcribing, aud
     setForm(prev => ({ ...prev, ...patch }))
   }
 
-  const isValid = form.closure_root_cause.trim() && form.closure_action.trim()
+  // Un pulsante toccato è confermato: la scritta «proposto» sparisce.
+  const pick = (patch) => {
+    formTouchedRef.current = true
+    setForm(prev => ({
+      ...prev, ...patch,
+      suggested: {
+        ...(prev.suggested || {}),
+        ...('causeCode' in patch ? { cause: null } : {}),
+        ...('actionCode' in patch ? { action: null } : {}),
+      },
+    }))
+  }
+
+  const repeat = findRepeatedFailure({
+    reportId: report.id, causeCode: form.causeCode,
+    componentId: report.component_id || null, recentClosures: ctx.recentClosures,
+  })
+  const analysis = analysisRequirement({ machine: ctx.machine, repeat })
+  const missing = closureFormMissing({
+    causeCode: form.causeCode, actionCode: form.actionCode, hours: form.hours,
+    analysis, causeText: form.causeText,
+  })
+  const isValid = missing.length === 0
 
   const handleSubmit = async () => {
     if (!isValid) {
-      toast.error('Causa radice e azione correttiva sono obbligatorie')
+      toast.error(`Manca ${missing.join(', ')}`)
       return
     }
     setLoading(true)
     haptic.medium()
     try {
-      const hoursNum = parseFloat(form.closure_hours)
+      const hoursNum = parseFloat(form.hours)
+      // «vocale» se causa e azione sono quelle proposte dal vocale,
+      // «manuale» se il tecnico le ha cambiate.
+      const proposal = proposalFromFields(fields)
+      const fromVoice = form.causeCode === proposal.cause && form.actionCode === proposal.action
       const closureData = {
         closure_hours: Number.isFinite(hoursNum) && hoursNum >= 0 ? hoursNum : null,
         closure_parts: form.closure_parts.trim() || null,
-        closure_root_cause: form.closure_root_cause.trim(),
-        closure_action: form.closure_action.trim(),
+        ...closureTextsForSave(form),
+        closure_cause_code: form.causeCode,
+        closure_action_code: form.actionCode,
+        closure_codes_source: fromVoice ? 'vocale' : 'manuale',
       }
       const oldStatus = report.status
       const reportUpdate = {
@@ -139,7 +195,12 @@ function ReviewForm({ fields, transcription, setTranscription, transcribing, aud
         ...closureData,
         closed_at: new Date().toISOString(),
       }
-      const commentText = `Chiusura vocale: ${closureData.closure_root_cause}\n${closureData.closure_action}`
+      const summary = closureSummary(closureData)
+      const commentText = [
+        `Chiusura vocale: ${summary}`,
+        detailText(closureData.closure_root_cause, closureData.closure_cause_code, 'cause'),
+        detailText(closureData.closure_action, closureData.closure_action_code, 'action'),
+      ].filter(Boolean).join('\n')
 
       // Consegna unificata: chiusura (status + dati) + audio + commento.
       // Offline → tutto resta in coda durevole e parte da solo dopo.
@@ -167,9 +228,7 @@ function ReviewForm({ fields, transcription, setTranscription, transcribing, aud
         to_status: 'risolta',
         user_id: user.id,
         user_name: user.name,
-        detail: closureData.closure_hours
-          ? `Voce: chiuso in ${closureData.closure_hours}h — Causa: ${closureData.closure_root_cause}`
-          : `Voce: chiuso — Causa: ${closureData.closure_root_cause}`,
+        detail: `Voce: chiuso — ${summary}`,
       }).catch(e => console.warn('[voice_close] activity failed:', e?.message))
 
       const recipients = new Set()
@@ -219,50 +278,54 @@ function ReviewForm({ fields, transcription, setTranscription, transcribing, aud
       setMedia={setMedia}
       mediaUploadPath={`voice-close/${report.id}`}
     >
-      <Field label="Causa radice *" required>
-        <textarea
-          value={form.closure_root_cause}
-          onChange={(e) => update({ closure_root_cause: e.target.value })}
-          rows={2}
-          placeholder="Es. cuscinetto rotto per usura, filtri sporchi a monte"
-          style={{ ...inputStyle, resize: 'vertical', minHeight: 60 }}
-        />
-      </Field>
-
-      <Field label="Azione correttiva *" required>
-        <textarea
-          value={form.closure_action}
-          onChange={(e) => update({ closure_action: e.target.value })}
-          rows={2}
-          placeholder="Es. sostituzione pistoncino e pulizia filtri"
-          style={{ ...inputStyle, resize: 'vertical', minHeight: 60 }}
-        />
-      </Field>
-
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: 12 }}>
-        <Field label="Ore lavoro">
-          <input
-            type="number"
-            inputMode="decimal"
-            min="0"
-            step="0.5"
-            value={form.closure_hours}
-            onChange={(e) => update({ closure_hours: e.target.value })}
-            placeholder="2"
-            style={inputStyle}
-          />
-        </Field>
-        <Field label="Ricambi utilizzati">
-          <input
-            type="text"
-            value={form.closure_parts}
-            onChange={(e) => update({ closure_parts: e.target.value })}
-            maxLength={500}
-            placeholder="Es. kit guarnizioni DN65, cuscinetto SKF 6205"
-            style={inputStyle}
-          />
-        </Field>
+      <div style={{ marginBottom: 14 }}>
+        <ClosureCodePicker
+          causeCode={form.causeCode} actionCode={form.actionCode} hours={form.hours}
+          suggested={form.suggested} onChange={pick} disabled={loading} />
       </div>
+
+      {analysis && (
+        <div style={{ marginBottom: 14 }}>
+          <ClosureAnalysisBox
+            analysis={analysis}
+            value={form.causeText}
+            onChange={v => update({ causeText: v })}
+            disabled={loading} />
+        </div>
+      )}
+
+      {!analysis && (
+        <Field label="Perché è successo">
+          <textarea
+            value={form.causeText}
+            onChange={(e) => update({ causeText: e.target.value })}
+            rows={2}
+            placeholder="Facoltativo. Es. cuscinetto consumato, filtri sporchi a monte"
+            style={{ ...inputStyle, resize: 'vertical', minHeight: 60 }}
+          />
+        </Field>
+      )}
+
+      <Field label="Cosa hai fatto, in dettaglio">
+        <textarea
+          value={form.actionText}
+          onChange={(e) => update({ actionText: e.target.value })}
+          rows={2}
+          placeholder="Facoltativo. Es. sostituzione pistoncino e pulizia filtri"
+          style={{ ...inputStyle, resize: 'vertical', minHeight: 60 }}
+        />
+      </Field>
+
+      <Field label="Ricambi utilizzati">
+        <input
+          type="text"
+          value={form.closure_parts}
+          onChange={(e) => update({ closure_parts: e.target.value })}
+          maxLength={500}
+          placeholder="Es. kit guarnizioni DN65, cuscinetto SKF 6205"
+          style={inputStyle}
+        />
+      </Field>
 
       <Field label="Test eseguiti">
         <input

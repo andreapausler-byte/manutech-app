@@ -4,6 +4,7 @@ import {
   Lightbulb, ArrowRight, Clock, BarChart3, Zap, Minus,
 } from 'lucide-react'
 import { db } from '../../lib/supabase'
+import { causeInfo } from '../../lib/closureCodes'
 import PageHeader from '../../components/layout/PageHeader'
 import { findNavItem } from '../../lib/adminNav'
 import { Spinner, EmptyState } from '../../components/ui'
@@ -193,7 +194,7 @@ function generateInsights(d) {
     if (top.count >= 3) {
       insights.push({
         severity: 'info',
-        title: `Causa ricorrente: "${top.cause}"`,
+        title: `Causa ricorrente: ${causeName(top)}`,
         body: `Si è ripetuta ${top.count} volte negli ultimi 90gg. Considera un intervento sistematico o una modifica di processo per eliminarla alla radice.`,
       })
     }
@@ -329,7 +330,7 @@ export default function AdminOptimization({ onNavigate }) {
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 16 }}>
         <KpiCard
           label="MTTR"
-          subtitle="Tempo medio risoluzione"
+          subtitle={data.mttr_basis === 'closure_hours' ? 'Ore di lavoro medie per guasto' : 'Tempo medio risoluzione'}
           value={formatHours(data.mttr_hours)}
           icon={Clock}
           color="#3b82f6"
@@ -387,7 +388,7 @@ export default function AdminOptimization({ onNavigate }) {
       {/* ── Riga 3: Top macchine + Top cause ── */}
       <div style={{ display: 'grid', gridTemplateColumns: '3fr 2fr', gap: 16 }}>
         <TopMachinesPanel machines={topMachines} onNavigate={onNavigate} />
-        <TopCausesPanel causes={topCauses} />
+        <TopCausesPanel causes={topCauses} uncoded={data.closures_without_code || 0} />
       </div>
 
       {/* ── Riga 4: Trend 30gg ── */}
@@ -458,7 +459,12 @@ function TopMachinesPanel({ machines, onNavigate }) {
   )
 }
 
-function TopCausesPanel({ causes }) {
+// Dalla 074 le cause arrivano come codici dei pulsanti di chiusura
+// (`code`); prima erano il testo libero (`cause`). Qui si legge l'uno o
+// l'altro, così la pagina funziona anche prima della migration.
+const causeName = (c) => causeInfo(c?.code || c?.cause)?.label || c?.cause || '—'
+
+function TopCausesPanel({ causes, uncoded = 0 }) {
   return (
     <div style={{
       background: 'var(--color-card)',
@@ -466,27 +472,36 @@ function TopCausesPanel({ causes }) {
       borderRadius: 16, padding: 20,
     }}>
       <h3 style={{ fontSize: 15, fontWeight: 700, color: 'var(--color-text)', marginBottom: 4 }}>
-        Top 5 cause radice
+        Cause dei guasti
       </h3>
       <p style={{ fontSize: 12, color: 'var(--color-text-muted)', marginBottom: 16 }}>
-        Ricorrenze nelle chiusure intervento
+        Dai pulsanti di chiusura, ultimi 90 giorni
+        {uncoded > 0 && ` · ${uncoded} chiusure senza causa a pulsante`}
       </p>
       {causes.length === 0 ? (
         <p style={{ fontSize: 13, color: 'var(--color-text-muted)' }}>
-          Nessuna causa registrata. Compila il campo &quot;causa radice&quot; alla chiusura per popolare questa lista.
+          Nessuna causa registrata. Si riempie da sola con le chiusure a pulsanti.
         </p>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          {causes.map((c, i) => (
-            <div key={i} style={{
+          {causes.map((c, i) => {
+            const info = causeInfo(c.code || c.cause)
+            return (
+            <div key={i} title={info?.iso14224 ? `ISO 14224: ${info.iso14224}` : undefined} style={{
               display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12,
               padding: '10px 12px',
               background: 'var(--color-surface-2)',
               borderRadius: 10,
             }}>
+              {info && <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: 4, background: info.color, flexShrink: 0 }} />}
               <span style={{ fontSize: 13, color: 'var(--color-text)', flex: 1, minWidth: 0,
                 overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {c.cause}
+                {causeName(c)}
+                {c.hours > 0 && (
+                  <span style={{ fontSize: 11, color: 'var(--color-text-muted)' }}>
+                    {' · '}{formatHours(c.hours)} di lavoro{c.machines ? ` · ${c.machines} ${c.machines === 1 ? 'macchina' : 'macchine'}` : ''}
+                  </span>
+                )}
               </span>
               <span style={{
                 fontSize: 13, fontWeight: 700, color: 'var(--color-primary)',
@@ -497,7 +512,8 @@ function TopCausesPanel({ causes }) {
                 ×{c.count}
               </span>
             </div>
-          ))}
+            )
+          })}
         </div>
       )}
     </div>

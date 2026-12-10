@@ -263,7 +263,7 @@ export function buildServer(
 
   server.registerTool('get_report', {
     title: 'Dettaglio segnalazione',
-    description: 'One ticket with its closure data (cause, action, hours, parts). Accepts the id or the code shown in the app (e.g. "TK-26338-03").',
+    description: 'One ticket with its closure data (cause, action, hours, parts, and the cause/action codes chosen with the closure buttons). Accepts the id or the code shown in the app (e.g. "TK-26338-03").',
     inputSchema: z.object({ report: z.string().describe('Ticket id or display code') }),
     annotations: { readOnlyHint: true },
   }, async ({ report }) => {
@@ -276,7 +276,12 @@ export function buildServer(
       id: r.id, codice: r.display_id, titolo: r.title, descrizione: clip(r.description, 2000), tipo: r.type,
       gravita: r.severity, stato: r.status, macchina: r.machine, machine_id: r.machine_id, pezzo: r.component_name,
       aperta_da: r.created_by_name, assegnata_a: r.assigned_to_name, aperta: r.created_at, chiusa: r.closed_at,
-      chiusura: compact({ causa: r.closure_root_cause, azione: r.closure_action, ore: r.closure_hours, ricambi: r.closure_parts, motivo: r.closed_reason }),
+      chiusura: compact({
+        causa: r.closure_root_cause, azione: r.closure_action, ore: r.closure_hours, ricambi: r.closure_parts, motivo: r.closed_reason,
+        // Pulsanti della chiusura (migration 074): usura, rottura, elettrico, regolazione, errore_uso, altro ·
+        // sostituito, riparato, regolato, pulito, ripristinato, altro. «storico» = dedotti dal testo, da rivedere.
+        codice_causa: r.closure_cause_code, codice_azione: r.closure_action_code, origine_codici: r.closure_codes_source,
+      }),
       foto: Array.isArray(r.media) ? r.media.length : 0,
     }))
   })

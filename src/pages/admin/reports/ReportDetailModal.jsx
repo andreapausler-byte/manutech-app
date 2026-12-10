@@ -18,6 +18,11 @@ import ShareReportSheet from '../../../components/reports/ShareReportSheet'
 import ComponentPill from '../../../components/machines/ComponentPill'
 import ClosurePanel from './ClosurePanel'
 import ClosureDocsPicker from '../../../components/reports/ClosureDocsPicker'
+import ClosureCodePicker, { ClosureAnalysisBox } from '../../../components/reports/ClosureCodePicker'
+import { useClosureContext } from '../../../hooks/useClosureContext'
+import {
+  closureTextsForSave, closureFormMissing, findRepeatedFailure, analysisRequirement, closureSummary,
+} from '../../../lib/closureCodes'
 import { useClosureEdit } from '../../../hooks/useClosureEdit'
 import {
   X, MessageCircle, Clock, Pencil, Trash2, Save, XCircle, Share2,
@@ -45,7 +50,7 @@ export default function ReportDetailModal({ selected, user, users, machines, all
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [showClosureForm, setShowClosureForm] = useState(false)
-  const [closureForm, setClosureForm] = useState({ hours: '', parts: '', rootCause: '', action: '', componentId: null, docs: [] })
+  const [closureForm, setClosureForm] = useState({ causeCode: null, actionCode: null, hours: '', causeText: '', actionText: '', parts: '', componentId: null, docs: [] })
   const [closureSaving, setClosureSaving] = useState(false)
   const closureEdit = useClosureEdit(user)
   const [lightboxIndex, setLightboxIndex] = useState(null)
@@ -71,6 +76,26 @@ export default function ReportDetailModal({ selected, user, users, machines, all
   const machineId = selected.machine_id
     || machines.find(m => m.name === selected.machine)?.id
     || null
+  // Chiusura a pulsanti (v5.49): la riga di analisi si chiede solo per le
+  // macchine critiche e per il guasto che si ripete (lib/closureCodes.js).
+  const closureCtx = useClosureContext({
+    machineId: showClosureForm ? machineId : null,
+    machine: machines.find(m => m.id === machineId) || null,
+  })
+  const closureComponentId = closureForm.componentId === null
+    ? (selected.component_id || '')
+    : closureForm.componentId
+  const closureAnalysis = analysisRequirement({
+    machine: closureCtx.machine,
+    repeat: findRepeatedFailure({
+      reportId: selected.id, causeCode: closureForm.causeCode,
+      componentId: closureComponentId || null, recentClosures: closureCtx.recentClosures,
+    }),
+  })
+  const closureMissing = closureFormMissing({
+    causeCode: closureForm.causeCode, actionCode: closureForm.actionCode, hours: closureForm.hours,
+    analysis: closureAnalysis, causeText: closureForm.causeText,
+  })
   const masterFromList = allReports.find(r => r.id === selected.duplicate_of_id)
   const master = masterFromList
     || (masterFetched && masterFetched.id === selected.duplicate_of_id ? masterFetched : null)
@@ -139,21 +164,20 @@ export default function ReportDetailModal({ selected, user, users, machines, all
   }
 
   const submitClosure = async () => {
-    if (!closureForm.hours || !closureForm.rootCause.trim()) {
-      toast.warning('Compila ore lavoro e causa radice')
+    if (closureMissing.length) {
+      toast.warning(`Manca ${closureMissing.join(', ')}`)
       return
     }
     setClosureSaving(true)
-    const closureComponentId = closureForm.componentId === null
-      ? (selected.component_id || '')
-      : closureForm.componentId
     const closureComponent = components.find(c => c.id === closureComponentId) || null
     const prevComponentName = selected.component_name || null
     const closureData = {
       closure_hours: parseFloat(closureForm.hours),
       closure_parts: closureForm.parts.trim() || null,
-      closure_root_cause: closureForm.rootCause.trim(),
-      closure_action: closureForm.action.trim() || null,
+      ...closureTextsForSave(closureForm),
+      closure_cause_code: closureForm.causeCode,
+      closure_action_code: closureForm.actionCode,
+      closure_codes_source: 'manuale',
       component_id: closureComponent?.id || null,
       component_name: closureComponent?.name || null,
       closed_at: new Date().toISOString(),
@@ -178,7 +202,7 @@ export default function ReportDetailModal({ selected, user, users, machines, all
         if (updated) onUpdate(updated)
       }
       setShowClosureForm(false)
-      setClosureForm({ hours: '', parts: '', rootCause: '', action: '', componentId: null, docs: [] })
+      setClosureForm({ causeCode: null, actionCode: null, hours: '', causeText: '', actionText: '', parts: '', componentId: null, docs: [] })
       toast.success('Intervento chiuso con successo')
     } catch (err) {
       toast.error('Errore chiusura intervento: ' + err.message)
@@ -189,9 +213,8 @@ export default function ReportDetailModal({ selected, user, users, machines, all
 
   const updateStatus = async (reportId, newStatus, extraUpdates = {}, closureData = null) => {
     await db.updateReport(reportId, { status: newStatus, ...extraUpdates })
-    const activityDetail = newStatus === 'risolta' && closureData?.closure_hours
-      ? `Chiuso in ${closureData.closure_hours}h — Causa: ${closureData.closure_root_cause}`
-      : null
+    const summary = newStatus === 'risolta' ? closureSummary(closureData || {}) : null
+    const activityDetail = summary ? `Chiuso: ${summary}` : null
     db.addActivity(reportId, {
       type: 'status_change', from_status: selected?.status, to_status: newStatus,
       user_id: user?.id, user_name: user?.name, detail: activityDetail,
@@ -746,34 +769,28 @@ export default function ReportDetailModal({ selected, user, users, machines, all
         {showClosureForm && (
           <div className="absolute inset-0 z-10 flex items-center justify-center bg-black/60 backdrop-blur-sm rounded-2xl"
             onClick={() => setShowClosureForm(false)}>
-            <div className="bg-surface-1 border border-token rounded-2xl w-full max-w-md p-6 space-y-4 animate-fade-in shadow-2xl"
-              style={{ maxHeight: 'calc(100% - 32px)', overflowY: 'auto' }}
+            <div className="bg-surface-1 border border-token rounded-2xl w-full max-w-lg animate-fade-in shadow-2xl flex flex-col gap-4"
+              style={{ maxHeight: 'calc(100% - 32px)', overflowY: 'auto', padding: 22 }}
               onClick={e => e.stopPropagation()}>
-              <h3 className="text-lg font-bold text-themed">Chiusura Intervento</h3>
-              <p className="text-sm text-faint">Compila i dati dell'intervento prima di chiudere.</p>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[11px] text-faint uppercase mb-1">Ore lavoro *</label>
-                  <input type="number" step="0.5" min="0" value={closureForm.hours}
-                    onChange={e => setClosureForm(f => ({ ...f, hours: e.target.value }))}
-                    placeholder="es. 2.5"
-                    className="w-full input-field rounded-xl px-3 py-2.5 text-sm" />
-                </div>
-                <div>
-                  <label className="block text-[11px] text-faint uppercase mb-1">Ricambi utilizzati</label>
-                  <input type="text" value={closureForm.parts}
-                    onChange={e => setClosureForm(f => ({ ...f, parts: e.target.value }))}
-                    placeholder="es. Cuscinetto, guarnizione"
-                    className="w-full input-field rounded-xl px-3 py-2.5 text-sm" />
-                </div>
-              </div>
+              <h3 className="text-lg font-bold text-themed">Chiusura intervento</h3>
+              <p className="text-sm text-faint">Causa, azione e ore: tre clic. La nota è facoltativa.</p>
+              <ClosureCodePicker compact
+                causeCode={closureForm.causeCode} actionCode={closureForm.actionCode} hours={closureForm.hours}
+                onChange={patch => setClosureForm(f => ({ ...f, ...patch }))}
+                disabled={closureSaving} />
+              <ClosureAnalysisBox
+                analysis={closureAnalysis}
+                value={closureForm.causeText}
+                onChange={v => setClosureForm(f => ({ ...f, causeText: v }))}
+                disabled={closureSaving} />
               {components.length > 0 && (
                 <div>
                   <label className="block text-[11px] text-faint uppercase mb-1">Pezzo interessato</label>
                   <select
-                    value={closureForm.componentId === null ? (selected.component_id || '') : closureForm.componentId}
+                    value={closureComponentId}
                     onChange={e => setClosureForm(f => ({ ...f, componentId: e.target.value }))}
                     className="w-full input-field rounded-xl px-3 py-2.5 text-sm"
+                    style={{ padding: '9px 12px' }}
                   >
                     <option value="">Generico — intera macchina</option>
                     {components.map(c => (
@@ -782,19 +799,33 @@ export default function ReportDetailModal({ selected, user, users, machines, all
                   </select>
                 </div>
               )}
-              <div>
-                <label className="block text-[11px] text-faint uppercase mb-1">Causa radice *</label>
-                <textarea value={closureForm.rootCause}
-                  onChange={e => setClosureForm(f => ({ ...f, rootCause: e.target.value }))}
-                  placeholder="Cosa ha causato il problema?" rows={2}
-                  className="w-full input-field rounded-xl px-3 py-2.5 text-sm resize-none" />
-              </div>
-              <div>
-                <label className="block text-[11px] text-faint uppercase mb-1">Azione correttiva</label>
-                <textarea value={closureForm.action}
-                  onChange={e => setClosureForm(f => ({ ...f, action: e.target.value }))}
-                  placeholder="Cosa è stato fatto per risolvere?" rows={2}
-                  className="w-full input-field rounded-xl px-3 py-2.5 text-sm resize-none" />
+              {!closureAnalysis && (
+                <div>
+                  <label className="block text-[11px] text-faint uppercase mb-1">Perché è successo (facoltativo)</label>
+                  <textarea value={closureForm.causeText}
+                    onChange={e => setClosureForm(f => ({ ...f, causeText: e.target.value }))}
+                    placeholder="Se serve qualcosa in più del pulsante" rows={2}
+                    className="w-full input-field rounded-xl px-3 py-2.5 text-sm resize-none"
+                    style={{ padding: '9px 12px' }} />
+                </div>
+              )}
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] text-faint uppercase mb-1">Cosa è stato fatto (facoltativo)</label>
+                  <textarea value={closureForm.actionText}
+                    onChange={e => setClosureForm(f => ({ ...f, actionText: e.target.value }))}
+                    placeholder="In dettaglio" rows={2}
+                    className="w-full input-field rounded-xl px-3 py-2.5 text-sm resize-none"
+                    style={{ padding: '9px 12px' }} />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-faint uppercase mb-1">Ricambi utilizzati</label>
+                  <input type="text" value={closureForm.parts}
+                    onChange={e => setClosureForm(f => ({ ...f, parts: e.target.value }))}
+                    placeholder="es. Cuscinetto, guarnizione"
+                    className="w-full input-field rounded-xl px-3 py-2.5 text-sm"
+                    style={{ padding: '9px 12px' }} />
+                </div>
               </div>
               <div>
                 <label className="block text-[11px] text-faint uppercase mb-1">Foglio d'intervento, fattura</label>
@@ -802,7 +833,8 @@ export default function ReportDetailModal({ selected, user, users, machines, all
                   onChange={docs => setClosureForm(f => ({ ...f, docs }))} />
               </div>
               <div className="flex gap-3">
-                <button onClick={submitClosure} disabled={closureSaving}
+                <button onClick={submitClosure} disabled={closureSaving || closureMissing.length > 0}
+                  title={closureMissing.length ? `Manca ${closureMissing.join(', ')}` : undefined}
                   className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm font-bold bg-emerald-600 text-white hover:bg-emerald-700 transition-all disabled:opacity-50">
                   {closureSaving ? <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" /> : <><Save size={14} /> Chiudi Intervento</>}
                 </button>
