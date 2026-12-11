@@ -1,6 +1,6 @@
 # ManuTech come server MCP
 
-Da v5.43 ManuTech si collega a Claude (claude.ai, app desktop, Claude Code, Cowork) come **connettore MCP**. Dopo il collegamento Claude legge l'anagrafica, le scadenze e le segnalazioni, e chi ha il ruolo giusto può anche caricare macchine, pezzi, piani e manuali, e (da v5.48) registrare gli interventi eseguiti.
+Da v5.43 ManuTech si collega a Claude (claude.ai, app desktop, Claude Code, Cowork) come **connettore MCP**. Dopo il collegamento Claude legge l'anagrafica, le scadenze e le segnalazioni, e chi ha il ruolo giusto può anche caricare macchine, pezzi, piani e manuali, e (da v5.48) registrare gli interventi eseguiti, e (da v5.52) completarli dopo.
 
 Indirizzo del connettore:
 
@@ -35,6 +35,16 @@ Il caso tipico: la ditta lascia i fogli di lavoro in PDF, uno per attività. Si 
 3. registra l'intervento (`log_maintenance`) col piano, la data, la ditta (`contractor_name`, es. «Proservice»), il numero del foglio (`contractor_reference`, es. «FdL 487»), i ricambi usati e il PDF appena caricato (`document_ids`).
 
 La scadenza del piano riparte da quel giorno, come registrando dall'app. Una data senza ora vale mezzogiorno (ora italiana); le date future sono rifiutate; lo stesso piano registrato due volte nello stesso giorno è rifiutato come doppione (si forza con `allow_duplicate`).
+
+### Completare un intervento già registrato (v5.52)
+
+Quando un documento arriva dopo, per esempio la ricevuta della Banca Dati F-GAS, Claude:
+
+1. trova l'intervento (`list_maintenance_history`, o `get_machine` negli ultimi interventi) e ne prende l'`id`;
+2. carica il documento nella cartella giusta della stessa macchina (`upload_document`);
+3. lo collega all'intervento con `update_maintenance_log` (`log_id`, `add_document_ids`).
+
+Con lo stesso strumento si correggono descrizione, durata, ricambi, ditta e riferimento. I documenti si aggiungono soltanto: quelli già collegati si saltano. Data, macchina, piano, pezzo e titolo restano all'app, perché spostano le scadenze dei piani. Nell'app, sull'intervento, la cronologia mostra il prima → dopo, con il nome di chi ha corretto.
 
 ---
 

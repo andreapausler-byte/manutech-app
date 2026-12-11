@@ -6,6 +6,19 @@ Il formato segue [Keep a Changelog](https://keepachangelog.com/it/1.1.0/) e il v
 
 ---
 
+## [Unreleased] — v5.52 — MCP: completare un intervento già registrato
+
+Nessuna migration. Cambia solo la Edge Function `mcp`: la pubblica il merge su `master`.
+
+### Added
+- **MCP: `update_maintenance_log`.** Da Claude si completa un intervento già registrato, come con «Aggiungi» e «Modifica» sull'intervento nell'app. Il caso tipico: la ricevuta della Banca Dati F-GAS arriva dopo l'intervento di Proservice. Si carica con `upload_document` e si collega con `add_document_ids`.
+  - Si possono aggiungere documenti della stessa macchina (solo PDF e foto). Quelli già collegati si saltano: ripetere la chiamata non cambia niente. Nessun documento si toglie.
+  - Si possono correggere descrizione, durata, ricambi, ditta e riferimento. Cambia solo quello che si passa. Con una ditta o un riferimento l'intervento diventa «ditta esterna», e la ditta serve (passata o già presente). Il riferimento da solo tiene la ditta che c'è.
+  - Data, macchina, piano, pezzo e titolo non si cambiano da qui: spostano le scadenze dei piani e lo storico dei pezzi. Si cambiano dall'app. Un campo escluso è un errore, non un parametro ignorato.
+  - Come nell'app: in cronologia resta il prima → dopo, con il nome di chi ha corretto (`extra_data.history`, 068). Gli allegati aggiunti dicono chi li ha messi. Con un PDF o un testo cambiato la biblioteca della macchina si reindicizza. Nessuna notifica.
+  - Scrive solo chi lo può fare anche dall'app: tecnici e admin della stessa organizzazione (policy `mlogs_update`).
+- MCP: `get_machine` dà anche l'id degli ultimi interventi, da passare a `update_maintenance_log`.
+
 ## [Unreleased] — v5.51 — Scheda macchina: avanti e indietro senza chiuderla
 
 Nessuna migration, nessuna Edge Function: cambia solo la console.

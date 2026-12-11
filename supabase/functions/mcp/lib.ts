@@ -323,3 +323,57 @@ export function logDocuments(media: unknown): { nome?: string; tipo: string; url
       url: m.url as string,
     }))
 }
+
+// ── Interventi corretti dopo (update_maintenance_log) ────────────────
+
+/** 90 → «1h 30min», come formatMinutes di src/lib/maintenanceLog.js. */
+export function formatMinutes(m: unknown): string | null {
+  const n = Number(m)
+  if (m == null || !Number.isFinite(n) || n <= 0) return null
+  if (n < 60) return `${n} min`
+  const h = Math.floor(n / 60)
+  const rest = n % 60
+  return rest ? `${h}h ${rest}min` : `${h}h`
+}
+
+const clipShort = (s: unknown, n = 60): string => {
+  const t = String(s).replace(/\s+/g, ' ').trim()
+  return t.length > n ? `${t.slice(0, n - 1)}…` : t
+}
+const shown = (v: unknown): string => (v == null || v === '' ? '—' : `«${clipShort(v)}»`)
+
+/** «foglio-ditta.pdf, 2 foto», come describeLogMedia dell'app. */
+export function describeLogMedia(items: { type?: unknown; name?: unknown; url?: unknown }[]): string {
+  const pdfs = items.filter(isPdfMedia).map(m => clipShort(m.name || 'documento', 40))
+  const photos = items.length - pdfs.length
+  return [...pdfs, photos > 0 && (photos === 1 ? '1 foto' : `${photos} foto`)].filter(Boolean).join(', ')
+}
+
+/**
+ * Le righe di cronologia di una correzione (`extra_data.history`, 068),
+ * con le parole di describeLogChanges di src/lib/maintenanceLog.js: chi
+ * apre l'intervento nell'app legge il prima → dopo come se l'avesse
+ * corretto da lì. `patch` ha solo i campi che cambiano davvero.
+ */
+export function describeLogUpdate(
+  before: Record<string, any>,
+  patch: Record<string, unknown>,
+  added: { type?: unknown; name?: unknown; url?: unknown }[] = [],
+): string[] {
+  const out: string[] = []
+  const labels: [string, string][] = [
+    ['description', 'Cosa è stato fatto'],
+    ['parts_replaced', 'Ricambi'],
+    ['contractor_name', 'Ditta'],
+    ['contractor_reference', 'Rif.'],
+  ]
+  for (const [key, label] of labels) {
+    if (key in patch) out.push(`${label}: ${shown((before[key] || '').trim())} → ${shown(patch[key])}`)
+  }
+  if ('duration_minutes' in patch) {
+    out.push(`Durata: ${formatMinutes(before.duration_minutes) || '—'} → ${formatMinutes(patch.duration_minutes) || '—'}`)
+  }
+  if (patch.is_external === true) out.push('Segnato come intervento di ditta esterna')
+  if (added.length) out.push(`Allegati aggiunti: ${describeLogMedia(added)}`)
+  return out
+}
