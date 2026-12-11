@@ -1,7 +1,8 @@
 // deno test supabase/functions/mcp/lib.test.ts
 import { assert, assertEquals, assertThrows } from 'jsr:@std/assert@1'
 import {
-  attachmentType, checkDownloadUrl, componentTree, directDownloadUrl, findDuplicateLog, logDocuments,
+  attachmentType, checkDownloadUrl, componentTree, describeLogMedia, describeLogUpdate, directDownloadUrl,
+  findDuplicateLog, formatMinutes, logDocuments,
   logMediaFromDocuments, nameplateFromText, parsePerformedAt, planDue, romeDate, romeDayBounds, romeTime,
   safeFileName, sanitizeSearch,
 } from './lib.ts'
@@ -191,4 +192,25 @@ Deno.test('logDocuments: i tre formati di media', () => {
     { nome: 'Filtro', tipo: 'foto', url: 'https://x/d.jpg' },
   ])
   assertEquals(logDocuments(null), [])
+})
+
+Deno.test('formatMinutes e describeLogMedia: come l\'app', () => {
+  assertEquals([formatMinutes(45), formatMinutes(60), formatMinutes(90), formatMinutes(null), formatMinutes(0)], ['45 min', '1h', '1h 30min', null, null])
+  assertEquals(describeLogMedia([
+    { type: 'pdf', name: 'Ricevuta Banca Dati F-GAS', url: 'a' }, { type: 'photo', name: 'IMG_1.jpg', url: 'b' }, { type: 'photo', url: 'c' },
+  ]), 'Ricevuta Banca Dati F-GAS, 2 foto')
+})
+
+Deno.test('describeLogUpdate: il prima → dopo dei soli campi cambiati, con le parole dell\'app', () => {
+  const before = { description: 'Controllo ok', parts_replaced: null, duration_minutes: 30, contractor_name: null, contractor_reference: null, is_external: false }
+  assertEquals(describeLogUpdate(before, { duration_minutes: 90 }), ['Durata: 30 min → 1h 30min'])
+  assertEquals(describeLogUpdate(before, { description: null }), ['Cosa è stato fatto: «Controllo ok» → —'])
+  assertEquals(
+    describeLogUpdate(before, { is_external: true, contractor_name: 'Proservice', contractor_reference: 'FdL 487' }, [{ type: 'pdf', name: 'FdL 487.pdf', url: 'x' }]),
+    ['Ditta: — → «Proservice»', 'Rif.: — → «FdL 487»', 'Segnato come intervento di ditta esterna', 'Allegati aggiunti: FdL 487.pdf'],
+  )
+  // Testi lunghi tagliati come nella cronologia dell'app
+  const long = 'a'.repeat(80)
+  assertEquals(describeLogUpdate({}, { description: long }), [`Cosa è stato fatto: — → «${'a'.repeat(59)}…»`])
+  assertEquals(describeLogUpdate(before, {}), [])
 })

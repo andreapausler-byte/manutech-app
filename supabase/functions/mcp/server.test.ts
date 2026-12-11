@@ -1,9 +1,10 @@
 // deno test supabase/functions/mcp/server.test.ts
 //
-// log_maintenance chiamato come lo chiama Claude: una richiesta MCP
-// (tools/call) al vero handler, con un Supabase finto in memoria al posto
-// del database. Il finto fa quello che conta qui: la RLS di lettura per
-// org, la RPC create_maintenance_log (028), insert e update, la funzione
+// log_maintenance e update_maintenance_log chiamati come li chiama Claude:
+// una richiesta MCP (tools/call) al vero handler, con un Supabase finto in
+// memoria al posto del database. Il finto fa quello che conta qui: la RLS
+// di lettura per org e quella di modifica (mlogs_update: tecnici e admin),
+// la RPC create_maintenance_log (028), insert e update, la funzione
 // ingest-knowledge. Niente rete, niente database di produzione.
 import { assert, assertEquals, assertMatch, assertStringIncludes } from 'jsr:@std/assert@1'
 import { createMcpHandler } from 'npm:@modelcontextprotocol/server@2.4.0'
@@ -17,6 +18,9 @@ class FakeDb {
   tables: Record<string, Row[]> = {}
   rpcCalls: { fn: string; args: Row }[] = []
   invoked: { fn: string; body: Row }[] = []
+  updates: { table: string; patch: Row; rows: number }[] = []
+  // Tabelle su cui la RLS di modifica non lascia passare nessuna riga.
+  denyUpdate = new Set<string>()
   constructor(public me: Profile, seed: Record<string, Row[]>) {
     for (const [t, rows] of Object.entries(seed)) this.tables[t] = rows.map(r => ({ ...r }))
   }
@@ -41,6 +45,8 @@ class FakeDb {
           parts_replaced: args._parts_replaced, performed_at: new Date(args._performed_at).toISOString(), org_id: this.me.org_id,
           is_external: !!args._is_external, contractor_name: args._contractor_name, contractor_reference: args._contractor_reference,
           media: args._media ?? [], created_at: new Date().toISOString(),
+          // Colonna della 068, NOT NULL DEFAULT '{}'
+          extra_data: {},
         }
         this.rows('maintenance_logs').push(row)
         return Promise.resolve({ data: { ...row }, error: null })
@@ -87,7 +93,12 @@ class FakeQuery {
     }
     let rows = db.visible(this.table).filter(r => this.filters.every(f => f(r)))
     if (this.op === 'update') {
+      // RLS di modifica (mlogs_update e simili): tecnici e admin della
+      // propria org. Le righe escluse non cambiano, senza errore.
+      if (!['admin', 'tecnico'].includes(db.me.role) || db.denyUpdate.has(this.table)) rows = []
       for (const r of rows) Object.assign(r, this.payload)
+      db.updates.push({ table: this.table, patch: this.payload!, rows: rows.length })
+      if (this.one) return Promise.resolve({ data: rows[0] ? { ...rows[0] } : null, error: null })
       return Promise.resolve({ data: rows, error: null })
     }
     for (const [c, asc] of [...this.sorts].reverse()) {
@@ -380,4 +391,208 @@ Deno.test('Storico: ditta, riferimento, chi l\'ha registrato e documenti collega
   assertEquals([h.ditta, h.rif_ditta, h.registrato_da, h.piano, h.macchina], ['Proservice', 'FdL 488', 'Andrea', 'Test acidità olio compressori', 'Gruppo Frigo 1'])
   assertEquals(h.documenti, [{ nome: 'Proservice FdL 488', tipo: 'pdf', url: fdlUrl(GF1, 488) }])
   assert(h.id)
+})
+
+// ── update_maintenance_log: completare dopo un intervento registrato ──
+
+const RICEVUTA = {
+  type: 'pdf', category: 'certificato', name: 'Ricevuta Banca Dati F-GAS',
+  url: `${STORAGE}/machines/${GF1}/docs/176540-Ricevuta_FGAS.pdf`, uploaded_at: '2026-12-11T09:00:00Z',
+}
+const TARGHETTA = {
+  type: 'image', category: 'foto', name: 'Targhetta compressore',
+  url: `${STORAGE}/machines/${GF1}/docs/176541-targhetta.jpg`, uploaded_at: '2026-12-11T09:05:00Z',
+}
+
+/** Il controllo F-GAS di Proservice del 9/12, registrato col suo foglio; poi arrivano ricevuta e foto. */
+async function fgasLogged() {
+  const db = new FakeDb(ADMIN, seed())
+  const r = await call(db, 'log_maintenance', {
+    machine_id: GF1, plan_id: id('101'), performed_at: '2026-12-09',
+    contractor_name: 'Proservice', contractor_reference: 'FdL 487', document_ids: [fdlUrl(GF1, 487)],
+  })
+  assert(!r.isError, r.text)
+  // Caricate dopo con upload_document
+  db.rows('machines').find(m => m.id === GF1)!.attachments.push({ ...RICEVUTA }, { ...TARGHETTA })
+  return { db, logId: r.json!().id as string, log: () => db.rows('maintenance_logs').find(l => l.id === r.json!().id)! }
+}
+
+const logUpdates = (db: FakeDb) => db.updates.filter(u => u.table === 'maintenance_logs')
+
+Deno.test('Ricevuta F-GAS arrivata dopo: si collega all\'intervento già registrato', async () => {
+  const { db, logId, log } = await fgasLogged()
+  const before = { ...log() }
+  const reindexBefore = db.invoked.length
+  const notifsBefore = db.rows('notifications').length
+
+  const r = await call(db, 'update_maintenance_log', { log_id: logId, add_document_ids: [RICEVUTA.url] })
+  assert(!r.isError, r.text)
+  const out = r.json!()
+  assertEquals(out.aggiornato, true)
+  assertEquals([out.id, out.macchina, out.machine_id, out.giorno, out.titolo], [logId, 'Gruppo Frigo 1', GF1, '2026-12-09', 'Controllo perdite F-GAS'])
+  assertEquals(out.campi_cambiati, ['media'])
+  assertEquals([out.ditta, out.riferimento], ['Proservice', 'FdL 487'])
+  assertEquals(out.documenti_aggiunti, [{ nome: 'Ricevuta Banca Dati F-GAS', tipo: 'pdf', url: RICEVUTA.url }])
+  assertEquals(out.documenti_collegati.map((d: Row) => d.nome), ['Proservice FdL 487', 'Ricevuta Banca Dati F-GAS'])
+  assertEquals(out.effetti, { biblioteca: 'aggiornata' })
+
+  const l = log()
+  // Il foglio della ditta resta com'era; la ricevuta si accoda e dice chi l'ha messa
+  assertEquals(l.media[0], before.media[0])
+  assertEquals(l.media[1], { type: 'pdf', url: RICEVUTA.url, name: 'Ricevuta Banca Dati F-GAS', user_id: 'u-andrea', user_name: 'Andrea', created_at: NOW.toISOString() })
+  // Data, piano, titolo, pezzo: intatti
+  assertEquals([l.performed_at, l.plan_id, l.title, l.component_id, l.type], [before.performed_at, before.plan_id, before.title, before.component_id, before.type])
+  // In cronologia, come una correzione dall'app
+  assertEquals(l.extra_data.history, [{ detail: 'Allegati aggiunti: Ricevuta Banca Dati F-GAS', user_id: 'u-andrea', user_name: 'Andrea', created_at: NOW.toISOString(), via: 'mcp' }])
+  // La biblioteca della macchina si rilancia; nessuna notifica
+  assertEquals(db.invoked.slice(reindexBefore).map(i => [i.fn, i.body.machine_id]), [['ingest-knowledge', GF1]])
+  assertEquals(db.rows('notifications').length, notifsBefore)
+
+  // Ripetuta: già collegata, niente UPDATE (idempotente)
+  const again = await call(db, 'update_maintenance_log', { log_id: logId, add_document_ids: [RICEVUTA.url] })
+  assertEquals(again.json!().aggiornato, false)
+  assertEquals(logUpdates(db).length, 1)
+})
+
+Deno.test('Documento già collegato: aggiornato false col motivo, niente UPDATE', async () => {
+  const { db, logId } = await fgasLogged()
+  const reindexBefore = db.invoked.length
+  const same = await call(db, 'update_maintenance_log', { log_id: logId, add_document_ids: [fdlUrl(GF1, 487)] })
+  assert(!same.isError, same.text)
+  assertEquals(same.json!(), {
+    aggiornato: false, motivo: 'documenti già collegati', id: logId, macchina: 'Gruppo Frigo 1', machine_id: GF1,
+    giorno: '2026-12-09', titolo: 'Controllo perdite F-GAS',
+    documenti_collegati: [{ nome: 'Proservice FdL 487', tipo: 'pdf', url: fdlUrl(GF1, 487) }],
+  })
+  // Niente da passare, o gli stessi valori: nessun campo da cambiare
+  assertEquals((await call(db, 'update_maintenance_log', { log_id: logId })).json!().motivo, 'nessun campo da cambiare')
+  assertEquals((await call(db, 'update_maintenance_log', { log_id: logId, contractor_name: ' Proservice ', contractor_reference: 'FdL 487' })).json!().motivo, 'nessun campo da cambiare')
+  assertEquals((await call(db, 'update_maintenance_log', { log_id: logId, add_document_ids: [fdlUrl(GF1, 487)], parts_replaced: '' })).json!().motivo,
+    'documenti già collegati; nessun campo da cambiare')
+  assertEquals(logUpdates(db).length, 0)
+  assertEquals(db.invoked.length, reindexBefore)
+})
+
+Deno.test('Documento di un\'altra macchina o non ammesso: errore, intervento intatto', async () => {
+  const { db, logId, log } = await fgasLogged()
+  const media = structuredClone(log().media)
+  const cases: [Row, string][] = [
+    [{ add_document_ids: [fdlUrl(GF2, 485)] }, 'Documento non trovato tra quelli di questa macchina'],
+    // Anche insieme a uno buono: o tutti o niente
+    [{ add_document_ids: [RICEVUTA.url, fdlUrl(GF2, 485)] }, 'Documento non trovato'],
+    [{ add_document_ids: [`${STORAGE}/machines/${GF1}/docs/1-rumore.mp4`] }, 'solo PDF e foto'],
+  ]
+  for (const [args, expected] of cases) {
+    const r = await call(db, 'update_maintenance_log', { log_id: logId, ...args })
+    assert(r.isError, `doveva fallire: ${JSON.stringify(args)}`)
+    assertStringIncludes(r.text, expected)
+  }
+  assertEquals(log().media, media)
+  assertEquals(logUpdates(db).length, 0)
+})
+
+Deno.test('Ditta senza contractor_name: errore; con il nome l\'intervento diventa esterno', async () => {
+  const db = new FakeDb(ADMIN, seed())
+  const reg = await call(db, 'log_maintenance', { machine_id: GF3, title: 'Ricarica gas R407C', performed_at: '2026-12-09T10:00' })
+  assert(!reg.isError, reg.text)
+  const logId = reg.json!().id
+
+  const r = await call(db, 'update_maintenance_log', { log_id: logId, contractor_reference: 'DDT 1204' })
+  assert(r.isError)
+  assertStringIncludes(r.text, 'serve contractor_name')
+  assertEquals(logUpdates(db).length, 0)
+  const l = db.rows('maintenance_logs')[0]
+  assertEquals([l.is_external, l.contractor_name, l.contractor_reference], [false, null, null])
+
+  const ok = await call(db, 'update_maintenance_log', { log_id: logId, contractor_name: 'Frigoservice', contractor_reference: 'DDT 1204' })
+  assert(!ok.isError, ok.text)
+  const out = ok.json!()
+  assertEquals(out.campi_cambiati, ['is_external', 'contractor_name', 'contractor_reference'])
+  assertEquals([out.ditta, out.riferimento], ['Frigoservice', 'DDT 1204'])
+  assertEquals([l.is_external, l.contractor_name, l.contractor_reference], [true, 'Frigoservice', 'DDT 1204'])
+  assertEquals(l.extra_data.history[0].detail, 'Ditta: — → «Frigoservice» · Rif.: — → «DDT 1204» · Segnato come intervento di ditta esterna')
+})
+
+Deno.test('Correggere i testi: cambia solo quello che si passa, il riferimento si fonde con la ditta che c\'è', async () => {
+  const { db, logId, log } = await fgasLogged()
+  log().parts_replaced = 'Kit Qwik-Check WIGAM 12001069'
+  const reindexBefore = db.invoked.length
+  const r = await call(db, 'update_maintenance_log', {
+    log_id: logId, contractor_reference: 'FdL 487/A', description: '  Nessuna perdita rilevata  ', duration_minutes: 90, parts_replaced: ' ',
+  })
+  assert(!r.isError, r.text)
+  const out = r.json!()
+  assertEquals(out.campi_cambiati, ['description', 'parts_replaced', 'duration_minutes', 'contractor_reference'])
+  assertEquals([out.ditta, out.riferimento, out.documenti_aggiunti], ['Proservice', 'FdL 487/A', undefined])
+  const l = log()
+  assertEquals([l.description, l.parts_replaced, l.duration_minutes, l.contractor_name, l.contractor_reference, l.is_external],
+    ['Nessuna perdita rilevata', null, 90, 'Proservice', 'FdL 487/A', true])
+  assertEquals(l.media.length, 1)
+  assertEquals(l.extra_data.history[0].detail,
+    'Cosa è stato fatto: — → «Nessuna perdita rilevata» · Ricambi: «Kit Qwik-Check WIGAM 12001069» → — · Rif.: «FdL 487» → «FdL 487/A» · Durata: — → 1h 30min')
+  // Testo che l'assistente legge: la biblioteca si rilancia
+  assertEquals(db.invoked.length, reindexBefore + 1)
+  assertEquals(logUpdates(db)[0].patch.performed_at, undefined)
+})
+
+Deno.test('Una foto aggiunta: niente biblioteca; senza la 068 si aggiorna lo stesso, senza cronologia', async () => {
+  const { db, logId, log } = await fgasLogged()
+  delete log().extra_data
+  const reindexBefore = db.invoked.length
+  const r = await call(db, 'update_maintenance_log', { log_id: logId, add_document_ids: [TARGHETTA.url] })
+  assert(!r.isError, r.text)
+  const out = r.json!()
+  assertEquals(out.documenti_aggiunti, [{ nome: 'Targhetta compressore', tipo: 'foto', url: TARGHETTA.url }])
+  assertStringIncludes(out.effetti.cronologia, 'migration 068')
+  assertEquals(out.effetti.biblioteca, undefined)
+  assertEquals(db.invoked.length, reindexBefore)
+  assertEquals(log().media[1].type, 'photo')
+  assertEquals('extra_data' in logUpdates(db)[0].patch, false)
+})
+
+Deno.test('update_maintenance_log: id, org, campi esclusi, permessi', async () => {
+  const { db, logId } = await fgasLogged()
+  db.rows('maintenance_logs').push({ id: id('9901'), machine_id: OTHER_ORG_MACHINE, title: 'Altrui', org_id: 'org-altra', media: [], performed_at: '2026-12-01T11:00:00Z' })
+  const cases: [Row, string][] = [
+    [{ log_id: 'FdL 487', description: 'x' }, 'log_id non valido'],
+    [{ log_id: id('9999'), description: 'x' }, 'Intervento non trovato'],
+    [{ log_id: id('9901'), description: 'x' }, 'Intervento non trovato'], // altra org: la RLS non lo fa vedere
+  ]
+  for (const [args, expected] of cases) {
+    const r = await call(db, 'update_maintenance_log', args)
+    assert(r.isError, `doveva fallire: ${JSON.stringify(args)}`)
+    assertStringIncludes(r.text, expected)
+  }
+  // Un nome vuoto non toglie la ditta che c'è
+  const blank = await call(db, 'update_maintenance_log', { log_id: logId, contractor_name: '  ', description: 'x' })
+  assert(!blank.isError, blank.text)
+  assertEquals([blank.json!().ditta, blank.json!().campi_cambiati], ['Proservice', ['description']])
+
+  // Data, macchina, piano, pezzo e titolo non si cambiano qui
+  for (const k of ['performed_at', 'machine_id', 'plan_id', 'component_id', 'title']) {
+    const r = await call(db, 'update_maintenance_log', { log_id: logId, [k]: k === 'performed_at' ? '2026-12-08' : GF2 })
+    assert(r.isError, `doveva rifiutare ${k}`)
+    assertStringIncludes(r.text, k)
+  }
+
+  // L'operatore non lo vede; se la RLS non lascia passare l'UPDATE, lo dice
+  const op = new FakeDb({ ...ADMIN, id: 'u-luca', name: 'Luca', role: 'operatore' }, seed())
+  const names = ((await call(op, 'tools/list', {})).msg.result.tools as { name: string }[]).map(t => t.name)
+  assert(!names.includes('update_maintenance_log'))
+  assert((await call(op, 'update_maintenance_log', { log_id: logId, description: 'x' })).isError)
+
+  db.denyUpdate.add('maintenance_logs')
+  const denied = await call(db, 'update_maintenance_log', { log_id: logId, add_document_ids: [RICEVUTA.url] })
+  assert(denied.isError)
+  assertStringIncludes(denied.text, 'Intervento non aggiornato: il tuo ruolo non lo consente')
+})
+
+Deno.test('get_machine: gli ultimi interventi hanno l\'id da passare a update_maintenance_log', async () => {
+  const { db, logId } = await fgasLogged()
+  const r = await call(db, 'get_machine', { machine_id: GF1 })
+  assert(!r.isError, r.text)
+  const [last] = r.json!().ultimi_interventi
+  assertEquals([last.id, last.titolo, last.da], [logId, 'Controllo perdite F-GAS', 'Proservice'])
+  const ok = await call(db, 'update_maintenance_log', { log_id: last.id, add_document_ids: [RICEVUTA.url] })
+  assertEquals(ok.json!().aggiornato, true)
 })
