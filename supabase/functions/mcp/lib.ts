@@ -377,3 +377,273 @@ export function describeLogUpdate(
   if (added.length) out.push(`Allegati aggiunti: ${describeLogMedia(added)}`)
   return out
 }
+
+// ── Segnalazioni da email e messaggi (create_report, update_report) ──
+
+export const REPORT_SEVERITIES = ['bassa', 'media', 'alta', 'critica'] as const
+export const REPORT_TYPES = ['correttiva', 'preventiva', 'migliorativa', 'ispezione'] as const
+export const TERMINAL_STATUSES = ['risolta', 'chiuso']
+
+/** Gli stati come li mostra l'app (src/lib/constants.js, STATUS): finiscono nelle notifiche. */
+export const STATUS_LABELS: Record<string, string> = {
+  aperta: 'Aperta',
+  assegnata: 'Assegnata',
+  in_lavorazione: 'In Corso',
+  in_attesa_ricambi: 'Attesa Ricambi',
+  risolta: 'Completato',
+  chiuso: 'Chiuso',
+}
+
+// Chiusura a pulsanti: stessi codici dei CHECK della 074 e stesse
+// etichette di src/lib/closureCodes.js.
+export const CLOSURE_CAUSES = {
+  usura: 'Usura',
+  rottura: 'Rottura',
+  elettrico: 'Elettrico / sensore',
+  regolazione: 'Regolazione',
+  errore_uso: "Errore d'uso",
+  altro: 'Altro',
+} as const
+export const CLOSURE_ACTIONS = {
+  sostituito: 'Sostituito',
+  riparato: 'Riparato',
+  regolato: 'Regolato',
+  pulito: 'Pulito',
+  ripristinato: 'Ripristinato',
+  altro: 'Altro',
+} as const
+export const CAUSE_CODES = Object.keys(CLOSURE_CAUSES) as [keyof typeof CLOSURE_CAUSES, ...(keyof typeof CLOSURE_CAUSES)[]]
+export const ACTION_CODES = Object.keys(CLOSURE_ACTIONS) as [keyof typeof CLOSURE_ACTIONS, ...(keyof typeof CLOSURE_ACTIONS)[]]
+
+/** Da dove arriva un messaggio: il nome con cui lo si cita («email di …», «WhatsApp di …») e la sua icona. */
+export const ORIGIN_CHANNELS = {
+  email: { noun: 'email', icon: '✉️' },
+  whatsapp: { noun: 'WhatsApp', icon: '💬' },
+  teams: { noun: 'messaggio Teams', icon: '💬' },
+  sms: { noun: 'SMS', icon: '💬' },
+  telefono: { noun: 'telefonata', icon: '📞' },
+  altro: { noun: 'messaggio', icon: '💬' },
+} as const
+export type OriginChannel = keyof typeof ORIGIN_CHANNELS
+export const ORIGIN_CHANNEL_IDS = Object.keys(ORIGIN_CHANNELS) as [OriginChannel, ...OriginChannel[]]
+
+/**
+ * Il messaggio (email, WhatsApp…) da cui nasce o si aggiorna una
+ * segnalazione. Si salva in `extra_data.origin` della segnalazione o del
+ * messaggio in chat:
+ *  - `thread_ref` lega tutta la conversazione al ticket: la stessa email
+ *    ripassata non apre un secondo ticket, le risposte trovano il loro;
+ *  - `message_ref` fa sì che lo stesso messaggio non finisca due volte in chat;
+ *  - `participants` (indirizzi di mittente e destinatari) dice quali
+ *    colleghi erano sulla conversazione: ricevono gli avvisi del ticket.
+ */
+export type Origin = {
+  channel: OriginChannel
+  from: string
+  subject?: string
+  sent_at?: string
+  participants?: string[]
+  thread_ref?: string
+  message_ref?: string
+}
+
+const EMAIL_RE = /[A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g
+
+/** Gli indirizzi email dentro un testo («Mario Rossi <m.rossi@ditta.it>, info@x.it»), minuscoli, senza ripetizioni. */
+export function emailsIn(texts: (string | null | undefined)[]): string[] {
+  const out = new Set<string>()
+  for (const t of texts) for (const m of String(t || '').matchAll(EMAIL_RE)) out.add(m[0].toLowerCase())
+  return [...out]
+}
+
+const oneLine = (s: unknown, n: number): string => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n)
+
+/** L'origine come la passa Claude, ripulita: niente campi vuoti, data in ISO, indirizzi estratti. */
+export function cleanOrigin(raw: {
+  channel?: string; from?: string; subject?: string; sent_at?: string
+  participants?: string[]; thread_ref?: string; message_ref?: string
+}): Origin {
+  const channel = (raw.channel || 'email') as OriginChannel
+  if (!ORIGIN_CHANNELS[channel]) throw new Error(`Canale non valido «${raw.channel}»: ${ORIGIN_CHANNEL_IDS.join(', ')}`)
+  const from = oneLine(raw.from, 300)
+  if (!from) throw new Error('origin.from: chi ha scritto (nome e/o indirizzo)')
+  let sentAt: string | undefined
+  if (raw.sent_at?.trim()) {
+    const t = new Date(raw.sent_at.trim())
+    if (Number.isNaN(t.getTime())) throw new Error(`origin.sent_at non valido «${raw.sent_at}»: usa una data ISO, es. 2026-12-12T09:14:00+01:00`)
+    sentAt = t.toISOString()
+  }
+  const participants = emailsIn([from, ...(raw.participants || [])]).slice(0, 30)
+  return compact({
+    channel,
+    from,
+    subject: oneLine(raw.subject, 300) || undefined,
+    sent_at: sentAt,
+    participants,
+    thread_ref: oneLine(raw.thread_ref, 300) || undefined,
+    message_ref: oneLine(raw.message_ref, 300) || undefined,
+  }) as Origin
+}
+
+const ROME_DATE_TIME = new Intl.DateTimeFormat('it-IT', {
+  timeZone: 'Europe/Rome', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit',
+})
+
+/** 2026-12-12T08:14:00Z → «12/12/2026 09:14» (ora italiana). */
+export const romeDateTime = (at: string | number | Date): string => ROME_DATE_TIME.format(new Date(at)).replace(',', '')
+
+/** «Mario Rossi <m.rossi@ditta.it>» → «Mario Rossi»; un indirizzo da solo resta com'è. */
+export function senderName(from: string): string {
+  const name = from.replace(/<[^>]*>/g, '').replace(/["']/g, '').trim()
+  return name || from.replace(/[<>]/g, '').trim()
+}
+
+/** «email di Proservice <info@proservice.it> del 12/12/2026 09:14, «Re: perdita acqua»» */
+export function originLabel(o: Origin): string {
+  const noun = ORIGIN_CHANNELS[o.channel]?.noun || 'messaggio'
+  return [
+    `${noun} di ${o.from}`,
+    o.sent_at ? ` del ${romeDateTime(o.sent_at)}` : '',
+    o.subject ? `, «${o.subject}»` : '',
+  ].join('')
+}
+
+/** «email di Proservice»: per le notifiche, dove lo spazio è poco. */
+export const originShort = (o: Origin): string =>
+  `${ORIGIN_CHANNELS[o.channel]?.noun || 'messaggio'} di ${senderName(o.from)}`
+
+/**
+ * Il testo che finisce nella chat del ticket. Con un'origine, una riga in
+ * testa dice da dove arriva: chi legge dal telefono vede che è un'email
+ * della ditta riportata da un collega, non un messaggio del collega.
+ */
+export function chatMessageText(text: string, origin: Origin | null): string {
+  const body = text.trim()
+  if (!origin) return body
+  const icon = ORIGIN_CHANNELS[origin.channel]?.icon || '💬'
+  const head = [
+    `${icon} Da ${originShort(origin)}`,
+    origin.sent_at ? romeDateTime(origin.sent_at) : null,
+    origin.subject ? `«${origin.subject}»` : null,
+  ].filter(Boolean).join(' · ')
+  return `${head}\n\n${body}`
+}
+
+/** Le origini salvate su un ticket e sui suoi messaggi (extra_data.origin). */
+export function storedOrigin(extra: unknown): Origin | null {
+  const o = (extra as { origin?: unknown } | null)?.origin
+  return o && typeof o === 'object' && typeof (o as Origin).from === 'string' ? o as Origin : null
+}
+
+export type OrgUser = { id: string; name: string; email?: string | null; role?: string | null; status?: string | null }
+
+const normName = (s: string) => normTitle(s).replace(/[^a-z0-9@. ]/g, '')
+
+/**
+ * Il collega a cui passare il ticket: «me», un id, un indirizzo email o il
+ * nome (anche solo una parte, se basta a distinguerlo).
+ */
+export function resolveAssignee(users: OrgUser[], query: string, me: { id: string }): OrgUser {
+  const q = query.trim()
+  const active = users.filter(u => !u.status || u.status === 'active')
+  const self = active.find(u => u.id === me.id)
+  if (/^(me|io|a me|me stesso|me stessa)$/i.test(q)) {
+    if (!self) throw new Error('Il tuo profilo non è tra gli utenti attivi')
+    return self
+  }
+  const byId = active.find(u => u.id === q)
+  if (byId) return byId
+  if (q.includes('@')) {
+    const byMail = active.find(u => (u.email || '').toLowerCase() === q.toLowerCase())
+    if (byMail) return byMail
+  }
+  const n = normName(q)
+  const exact = active.filter(u => normName(u.name) === n)
+  if (exact.length === 1) return exact[0]
+  const words = n.split(' ').filter(Boolean)
+  const partial = words.length ? active.filter(u => words.every(w => normName(u.name).split(' ').some(x => x.startsWith(w)))) : []
+  if (partial.length === 1) return partial[0]
+  const list = (partial.length > 1 ? partial : active.filter(u => u.role === 'tecnico' || u.role === 'admin'))
+    .map(u => `${u.name} (${u.role})`).join(', ')
+  throw new Error(partial.length > 1
+    ? `«${q}» corrisponde a più persone: ${list}. Usa il nome completo o l'email.`
+    : `Nessun collega «${q}» tra gli utenti attivi. Tecnici e admin: ${list}`)
+}
+
+/**
+ * Chi va avvisato di un aggiornamento: chi ha aperto il ticket, chi ce l'ha
+ * (o l'aveva) in carico, chi ha scritto nella sua chat e i colleghi che
+ * erano sulle email collegate (per indirizzo). Mai chi sta aggiornando, mai
+ * account non attivi. `external` sono gli indirizzi senza un utente
+ * ManuTech: le ditte, a cui si risponde per email.
+ */
+export function involvedPeople(opts: {
+  ids: (string | null | undefined)[]
+  emails?: string[]
+  users: OrgUser[]
+  me: string
+}): { users: OrgUser[]; fromEmails: OrgUser[]; external: string[] } {
+  const active = opts.users.filter(u => !u.status || u.status === 'active')
+  const byId = new Map(active.map(u => [u.id, u]))
+  const byMail = new Map(active.filter(u => u.email).map(u => [u.email!.toLowerCase(), u]))
+  const picked = new Map<string, OrgUser>()
+  for (const id of opts.ids) {
+    const u = id ? byId.get(id) : undefined
+    if (u && u.id !== opts.me) picked.set(u.id, u)
+  }
+  const fromEmails: OrgUser[] = []
+  const external: string[] = []
+  for (const mail of new Set((opts.emails || []).map(e => e.toLowerCase()))) {
+    const u = byMail.get(mail)
+    if (!u) { external.push(mail); continue }
+    if (u.id === opts.me) continue
+    if (!picked.has(u.id)) fromEmails.push(u)
+    picked.set(u.id, u)
+  }
+  return { users: [...picked.values()], fromEmails, external }
+}
+
+// ── Chiusura: quando serve una riga sul perché ───────────────────────
+// Come findRepeatedFailure e analysisRequirement di src/lib/closureCodes.js:
+// lo stesso guasto (stessa causa, stessa macchina, stesso pezzo se c'è)
+// entro 30 giorni, o una macchina a criticità alta.
+
+export const REPEAT_WINDOW_DAYS = 30
+
+export function findRepeatedFailure<T extends { id: string; closed_at: string; closure_cause_code?: string | null; component_id?: string | null }>(
+  opts: { reportId: string; causeCode: string; componentId?: string | null; recentClosures: T[]; now?: Date },
+): T | null {
+  if (!opts.causeCode || opts.causeCode === 'altro') return null
+  const now = (opts.now || new Date()).getTime()
+  const from = now - REPEAT_WINDOW_DAYS * DAY_MS
+  return opts.recentClosures
+    .filter(r => r && r.id !== opts.reportId && r.closure_cause_code === opts.causeCode)
+    .filter(r => {
+      const t = new Date(r.closed_at).getTime()
+      return Number.isFinite(t) && t >= from && t <= now
+    })
+    .filter(r => !(opts.componentId && r.component_id && r.component_id !== opts.componentId))
+    .sort((a, b) => new Date(b.closed_at).getTime() - new Date(a.closed_at).getTime())[0] || null
+}
+
+/** Perché la chiusura chiede una riga di analisi (cause_text), o null. */
+export function closureAnalysisReason(opts: {
+  criticality?: string | null
+  repeat?: { display_id?: string | null; title?: string | null; closed_at: string } | null
+}): string | null {
+  if (opts.repeat) {
+    const r = opts.repeat
+    return `si è già rotto per la stessa causa il ${italianDate(romeDate(r.closed_at))} (${r.display_id || r.title || 'altra segnalazione'})`
+  }
+  if (opts.criticality === 'alta') return 'la macchina è a criticità alta'
+  return null
+}
+
+/** «Usura · Sostituito · 2h», come closureSummary dell'app: la riga che finisce in cronologia. */
+export function closureSummary(c: { cause_code?: string | null; action_code?: string | null; hours?: number | null }): string {
+  return [
+    c.cause_code ? CLOSURE_CAUSES[c.cause_code as keyof typeof CLOSURE_CAUSES] : null,
+    c.action_code ? CLOSURE_ACTIONS[c.action_code as keyof typeof CLOSURE_ACTIONS] : null,
+    c.hours != null ? `${c.hours}h` : null,
+  ].filter(Boolean).join(' · ')
+}
