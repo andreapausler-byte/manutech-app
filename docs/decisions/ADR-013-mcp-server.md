@@ -29,7 +29,7 @@ Scartato: una chiave API per org o per utente. Andrebbe creata, distribuita, ruo
 
 - Lettura: macchine, scheda completa, pezzi, segnalazioni, scadenze, storico, documenti.
 - Scrittura (tecnico e admin, controllo sul ruolo **e** RLS): macchine, dati di targa, gruppi e pezzi, piani di manutenzione, documenti. Passa dalle stesse RPC dell'app (`create_machine_component`, `create_maintenance_plan`, `add_machine_attachment`), così valgono gli stessi controlli (due livelli, pezzo della stessa macchina, cartelle ammesse).
-- Segnalazioni in **sola lettura**; **nessuna eliminazione**. Le eliminazioni restano nell'app, dove si vede cosa si sta togliendo.
+- Segnalazioni in **sola lettura** (superato da v5.53: si aprono e si aggiornano, anche da email, con le regole di [ADR-014](ADR-014-mcp-segnalazioni-da-email.md)); **nessuna eliminazione**. Le eliminazioni restano nell'app, dove si vede cosa si sta togliendo.
 - Gli strumenti di scrittura non vengono nemmeno registrati per un operatore: il modello non li vede.
 - Doppioni: `create_machine` e `add_component` rifiutano un nome già presente (allo stesso livello) se non si chiede esplicitamente il contrario.
 

@@ -1,7 +1,9 @@
 // deno test supabase/functions/mcp/lib.test.ts
 import { assert, assertEquals, assertThrows } from 'jsr:@std/assert@1'
 import {
-  attachmentType, checkDownloadUrl, componentTree, describeLogMedia, describeLogUpdate, directDownloadUrl,
+  attachmentType, chatMessageText, checkDownloadUrl, cleanOrigin, closureAnalysisReason, closureSummary,
+  componentTree, describeLogMedia, describeLogUpdate, directDownloadUrl, emailsIn, findRepeatedFailure,
+  involvedPeople, originLabel, originShort, resolveAssignee, romeDateTime, senderName,
   findDuplicateLog, formatMinutes, logDocuments,
   logMediaFromDocuments, nameplateFromText, parsePerformedAt, planDue, romeDate, romeDayBounds, romeTime,
   safeFileName, sanitizeSearch,
@@ -213,4 +215,90 @@ Deno.test('describeLogUpdate: il prima → dopo dei soli campi cambiati, con le 
   const long = 'a'.repeat(80)
   assertEquals(describeLogUpdate({}, { description: long }), [`Cosa è stato fatto: — → «${'a'.repeat(59)}…»`])
   assertEquals(describeLogUpdate(before, {}), [])
+})
+
+// ── Segnalazioni da email e messaggi ─────────────────────────────────
+
+Deno.test('cleanOrigin: indirizzi estratti e minuscoli, data in ISO, campi vuoti tolti', () => {
+  const o = cleanOrigin({
+    from: ' Proservice  <Assistenza@Proservice.it> ',
+    subject: 'Re:   perdita\nGF2',
+    sent_at: '2026-12-09T10:30:00+01:00',
+    participants: ['andrea@amarcord.it, Marco <marco.bianchi@amarcord.it>', 'assistenza@proservice.it', 'nessuna mail'],
+    thread_ref: ' t-1 ', message_ref: '',
+  })
+  assertEquals(o, {
+    channel: 'email', from: 'Proservice <Assistenza@Proservice.it>', subject: 'Re: perdita GF2', sent_at: '2026-12-09T09:30:00.000Z',
+    participants: ['assistenza@proservice.it', 'andrea@amarcord.it', 'marco.bianchi@amarcord.it'], thread_ref: 't-1',
+  })
+  assertEquals(cleanOrigin({ channel: 'whatsapp', from: 'Mario 333 1234567' }), { channel: 'whatsapp', from: 'Mario 333 1234567' })
+  assertThrows(() => cleanOrigin({ from: '' }), Error, 'origin.from')
+  assertThrows(() => cleanOrigin({ from: 'x', channel: 'piccione' }), Error, 'Canale non valido')
+  assertThrows(() => cleanOrigin({ from: 'x', sent_at: 'ieri sera' }), Error, 'origin.sent_at non valido')
+  assertEquals(emailsIn(['a@b.it; A@B.it', null, 'c.d@e-f.com']), ['a@b.it', 'c.d@e-f.com'])
+})
+
+Deno.test('Origine a parole: in cronologia, nelle notifiche e in testa al messaggio in chat', () => {
+  const o = cleanOrigin({ from: 'Proservice <assistenza@proservice.it>', subject: 'Re: perdita', sent_at: '2026-07-01T06:05:00Z' })
+  // D'estate l'ora italiana è UTC+2
+  assertEquals(romeDateTime('2026-07-01T06:05:00Z'), '01/07/2026 08:05')
+  assertEquals(originLabel(o), 'email di Proservice <assistenza@proservice.it> del 01/07/2026 08:05, «Re: perdita»')
+  assertEquals(originShort(o), 'email di Proservice')
+  assertEquals(chatMessageText('  Passano domani.  ', o), '✉️ Da email di Proservice · 01/07/2026 08:05 · «Re: perdita»\n\nPassano domani.')
+  assertEquals(chatMessageText('Solo testo', null), 'Solo testo')
+  const call = cleanOrigin({ channel: 'telefono', from: 'Marco' })
+  assertEquals([originLabel(call), chatMessageText('Arriva alle 9', call)], ['telefonata di Marco', '📞 Da telefonata di Marco\n\nArriva alle 9'])
+  assertEquals([senderName('"Mario Rossi" <m@x.it>'), senderName('<m@x.it>'), senderName('m@x.it')], ['Mario Rossi', 'm@x.it', 'm@x.it'])
+})
+
+const PEOPLE = [
+  { id: 'u-andrea', name: 'Andrea', email: 'andrea@amarcord.it', role: 'admin', status: 'active' },
+  { id: 'u-marco', name: 'Marco Bianchi', email: 'marco.bianchi@amarcord.it', role: 'tecnico', status: 'active' },
+  { id: 'u-marta', name: 'Marta Bianchi', email: 'marta@amarcord.it', role: 'tecnico', status: 'active' },
+  { id: 'u-niccolo', name: 'Niccolò Russo', email: 'n.russo@amarcord.it', role: 'operatore', status: 'active' },
+  { id: 'u-paolo', name: 'Paolo Rossi', email: 'paolo@amarcord.it', role: 'tecnico', status: 'disabled' },
+]
+
+Deno.test('resolveAssignee: me, id, email, nome anche parziale; ambigui e disattivati rifiutati', () => {
+  const me = { id: 'u-andrea' }
+  assertEquals(resolveAssignee(PEOPLE, 'me', me).id, 'u-andrea')
+  assertEquals(resolveAssignee(PEOPLE, 'A me', me).id, 'u-andrea')
+  assertEquals(resolveAssignee(PEOPLE, 'u-marta', me).id, 'u-marta')
+  assertEquals(resolveAssignee(PEOPLE, 'MARCO.BIANCHI@amarcord.it', me).id, 'u-marco')
+  assertEquals(resolveAssignee(PEOPLE, 'marco', me).id, 'u-marco')
+  assertEquals(resolveAssignee(PEOPLE, 'niccolo', me).id, 'u-niccolo')
+  assertEquals(resolveAssignee(PEOPLE, 'Marta Bianchi', me).id, 'u-marta')
+  assertThrows(() => resolveAssignee(PEOPLE, 'Bianchi', me), Error, 'corrisponde a più persone: Marco Bianchi (tecnico), Marta Bianchi (tecnico)')
+  assertThrows(() => resolveAssignee(PEOPLE, 'Paolo', me), Error, 'Nessun collega «Paolo»')
+  assertThrows(() => resolveAssignee(PEOPLE, 'u-paolo', me), Error, 'Nessun collega')
+})
+
+Deno.test('involvedPeople: senza chi aggiorna né disattivati; i colleghi dalle email; gli altri indirizzi fuori', () => {
+  const out = involvedPeople({
+    ids: ['u-niccolo', 'u-marco', null, 'u-marco', 'u-andrea', 'u-paolo', 'u-sconosciuto'],
+    emails: ['Marta@amarcord.it', 'andrea@amarcord.it', 'marco.bianchi@amarcord.it', 'paolo@amarcord.it', 'info@ditta.it', 'info@ditta.it'],
+    users: PEOPLE,
+    me: 'u-andrea',
+  })
+  assertEquals(out.users.map(u => u.id), ['u-niccolo', 'u-marco', 'u-marta'])
+  assertEquals(out.fromEmails.map(u => u.id), ['u-marta'])
+  // Paolo è disattivato: per gli avvisi vale come un indirizzo esterno
+  assertEquals(out.external, ['paolo@amarcord.it', 'info@ditta.it'])
+})
+
+Deno.test('Chiusura: la riga sul perché per lo stesso guasto entro 30 giorni o per una macchina critica', () => {
+  const now = new Date('2026-12-09T12:00:00Z')
+  const closures = [
+    { id: 'a', display_id: 'TK-26300-01', closed_at: '2026-10-27T10:00:00Z', closure_cause_code: 'usura', component_id: null }, // 43 giorni fa
+    { id: 'b', display_id: 'TK-26330-01', closed_at: '2026-11-26T10:00:00Z', closure_cause_code: 'usura', component_id: 'pompa' },
+    { id: 'c', display_id: 'TK-26335-01', closed_at: '2026-12-01T10:00:00Z', closure_cause_code: 'rottura', component_id: null },
+  ]
+  assertEquals(findRepeatedFailure({ reportId: 'x', causeCode: 'usura', recentClosures: closures, now })?.id, 'b')
+  assertEquals(findRepeatedFailure({ reportId: 'x', causeCode: 'usura', componentId: 'motore', recentClosures: closures, now }), null)
+  assertEquals(findRepeatedFailure({ reportId: 'b', causeCode: 'usura', recentClosures: closures, now }), null)
+  assertEquals(findRepeatedFailure({ reportId: 'x', causeCode: 'altro', recentClosures: closures, now }), null)
+  assertEquals(closureAnalysisReason({ repeat: closures[1] }), 'si è già rotto per la stessa causa il 26/11/2026 (TK-26330-01)')
+  assertEquals(closureAnalysisReason({ criticality: 'alta' }), 'la macchina è a criticità alta')
+  assertEquals(closureAnalysisReason({ criticality: 'media' }), null)
+  assertEquals(closureSummary({ cause_code: 'elettrico', action_code: 'ripristinato', hours: 0.5 }), 'Elettrico / sensore · Ripristinato · 0.5h')
 })

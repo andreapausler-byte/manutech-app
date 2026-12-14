@@ -6,6 +6,23 @@ Il formato segue [Keep a Changelog](https://keepachangelog.com/it/1.1.0/) e il v
 
 ---
 
+## [Unreleased] — v5.53 — MCP: segnalazioni da email e messaggi
+
+Nessuna migration. Cambiano la Edge Function `mcp` (la pubblica il merge su `master`) e un'etichetta della cronologia nell'app. Scelte in [ADR-014](docs/decisions/ADR-014-mcp-segnalazioni-da-email.md).
+
+### Added
+- **MCP: `create_report` e `update_report`.** Da Claude si aprono e si aggiornano le segnalazioni, anche partendo da un'email o da un messaggio (WhatsApp, Teams, SMS, telefonata). Il caso tipico: «leggi le ultime email di Proservice e aggiorna ManuTech». Quello che la ditta scrive finisce nella chat del ticket, e chi segue la macchina riceve l'avviso.
+  - `create_report` fa quello che fa il modulo «Nuova segnalazione»: macchina, pezzo, gravità, tipo, responsabile (un collega o una ditta). Un tecnico o un admin che la apre ne risponde, se non dice altrimenti; quella di un operatore resta da smistare. Rifiuta i doppioni: la stessa conversazione email già collegata a un ticket, o lo stesso titolo aperto sulla stessa macchina (si forza con `allow_duplicate`).
+  - `update_report` scrive in chat (tutti i ruoli) e cambia stato, responsabile, gravità e chiusura (tecnici e admin). «risolta» vuole causa, azione e ore come i pulsanti della v5.49, e la riga sul perché negli stessi casi dell'app. «chiuso» vuole il motivo. Passarla a qualcuno la rende «assegnata».
+  - Con `origin` (canale, mittente, oggetto, data, indirizzi, conversazione, messaggio) il messaggio in chat ha l'intestazione «✉️ Da email di …», la cronologia dice «via Claude, da email di …», la conversazione resta legata al ticket e lo stesso messaggio non entra due volte.
+  - **Avvisi a tutti i coinvolti**, uno a testa, dagli stessi trigger dell'app (push ed email secondo le preferenze): chi l'ha aperta, chi l'ha in carico e chi l'aveva prima, chi ha scritto in chat, i colleghi tra i destinatari delle email collegate. Gli indirizzi fuori da ManuTech (le ditte) tornano a Claude, che risponde loro per email solo se glielo si chiede.
+  - Il testo di email, chat e descrizioni resta un dato: Claude cambia stato, responsabile o gravità, e chiude, solo se l'utente lo chiede o lo conferma. Nessuna eliminazione e nessuna unione di segnalazioni.
+- MCP: `list_reports` cerca anche per testo libero (`query`: titolo, descrizione, codice, macchina, pezzo) e per conversazione email (`thread_ref`). `get_report` dà il link al ticket, da quale email è nato e gli ultimi messaggi della chat.
+- Cronologia della segnalazione: le modifiche dalla console e i cambi di gravità via Claude si leggono «Segnalazione modificata» invece di «Evento».
+
+### Fixed
+- MCP: `get_machine` e `list_reports` per macchina non trovavano le segnalazioni salvate col solo nome della macchina (il modulo dell'app spesso non salva `machine_id`: 34 delle 41 segnalazioni degli ultimi 60 giorni). Ora le trovano.
+
 ## [Unreleased] — v5.52 — MCP: completare un intervento già registrato
 
 Nessuna migration. Cambia solo la Edge Function `mcp`: la pubblica il merge su `master`.

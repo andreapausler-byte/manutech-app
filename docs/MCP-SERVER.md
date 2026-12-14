@@ -1,6 +1,6 @@
 # ManuTech come server MCP
 
-Da v5.43 ManuTech si collega a Claude (claude.ai, app desktop, Claude Code, Cowork) come **connettore MCP**. Dopo il collegamento Claude legge l'anagrafica, le scadenze e le segnalazioni, e chi ha il ruolo giusto può anche caricare macchine, pezzi, piani e manuali, e (da v5.48) registrare gli interventi eseguiti, e (da v5.52) completarli dopo.
+Da v5.43 ManuTech si collega a Claude (claude.ai, app desktop, Claude Code, Cowork) come **connettore MCP**. Dopo il collegamento Claude legge l'anagrafica, le scadenze e le segnalazioni, e chi ha il ruolo giusto può anche caricare macchine, pezzi, piani e manuali, e (da v5.48) registrare gli interventi eseguiti, e (da v5.52) completarli dopo. Da v5.53 Claude apre e aggiorna le segnalazioni, anche partendo da un'email o da un messaggio: chi segue il guasto lo vede in ManuTech e riceve l'avviso.
 
 Indirizzo del connettore:
 
@@ -45,6 +45,46 @@ Quando un documento arriva dopo, per esempio la ricevuta della Banca Dati F-GAS,
 3. lo collega all'intervento con `update_maintenance_log` (`log_id`, `add_document_ids`).
 
 Con lo stesso strumento si correggono descrizione, durata, ricambi, ditta e riferimento. I documenti si aggiungono soltanto: quelli già collegati si saltano. Data, macchina, piano, pezzo e titolo restano all'app, perché spostano le scadenze dei piani. Nell'app, sull'intervento, la cronologia mostra il prima → dopo, con il nome di chi ha corretto.
+
+### Segnalazioni da email e messaggi (v5.53)
+
+Molti guasti si gestiscono per email: la ditta risponde, promette un ricambio, manda una data; in ManuTech intanto non cambia niente e chi lavora sulla macchina non lo sa. Ora basta chiedere a Claude, per esempio «leggi le ultime email di Proservice e aggiorna ManuTech» (con un connettore email collegato, o incollando l'email). Per ogni email Claude:
+
+1. cerca se il guasto ha già un ticket: `list_reports` con `thread_ref` (la conversazione email già collegata), poi con `query` (testo libero su titolo, descrizione, codice, macchina, pezzo) o `machine_id`;
+2. se c'è, scrive nella chat del ticket cosa dice l'email (`update_report`, `message`), in italiano e in breve, per chi lavora sulla macchina: fatti, misure, ricambi, date promesse;
+3. se non c'è, apre il ticket (`create_report`) sulla macchina giusta, con titolo, descrizione e gravità;
+4. in entrambi i casi passa `origin`: canale, mittente, oggetto, data, indirizzi presenti, `thread_ref` (id della conversazione) e `message_ref` (id del singolo messaggio).
+
+Con `origin`:
+
+- in chat il messaggio ha l'intestazione «✉️ Da email di Proservice · 12/12/2026 09:14 · «Re: perdita condensatore»», e in cronologia ogni passo dice «via Claude, da email di …»;
+- la conversazione resta legata al ticket: la volta dopo `list_reports` con `thread_ref` la ritrova, e `create_report` rifiuta di aprire un secondo ticket per la stessa conversazione;
+- lo stesso messaggio (`message_ref`) non entra due volte in chat: rileggere la casella non crea doppioni;
+- i colleghi tra i destinatari sono avvisati, anche se non hanno mai aperto il ticket.
+
+Canali: `email`, `whatsapp`, `teams`, `sms`, `telefono`, `altro`.
+
+**Chi viene avvisato** (push ed email, secondo le preferenze di ciascuno, dagli stessi trigger dell'app):
+
+| Quando | Chi | Avviso |
+|---|---|---|
+| Nuovo ticket | tutta l'organizzazione | «Nuova segnalazione» (o «critica») |
+| | chi lo ha in carico, se non è chi scrive | «Segnalazione assegnata a te» |
+| | i colleghi tra i destinatari dell'email | «Coinvolto: TK-… · titolo» |
+| Aggiornamento | chi l'ha aperto, chi l'ha in carico (e chi l'aveva prima), chi ha scritto in chat, i colleghi sulle email collegate | uno solo a testa: «assegnata a te» al nuovo responsabile; agli altri il cambio di stato o di mano, altrimenti il messaggio |
+
+Chi fa l'aggiornamento non riceve avvisi. Un cambio della sola gravità non avvisa nessuno, come in console. Gli indirizzi che non sono di colleghi (ditte, fornitori) tornano nella risposta come `fuori_manutech`: a loro si risponde per email, citando il codice del ticket, e Claude lo fa solo se glielo si chiede.
+
+**Cosa può cambiare e chi**:
+
+- un messaggio in chat lo scrive chiunque, anche un operatore, come nell'app;
+- stato, responsabile (un collega con `assign_to`, una ditta con `supplier`), gravità e chiusura li cambiano tecnici e admin;
+- passarla a qualcuno la rende «assegnata», a meno di indicare un altro stato;
+- «risolta» vuole i tre pulsanti della chiusura: causa (`cause_code`), azione (`action_code`) e ore (`hours`). La riga sul perché (`cause_text`) serve negli stessi casi dell'app: stesso guasto entro 30 giorni o macchina a criticità alta. I codici risultano scelti a mano («manuale»): li sceglie o conferma la persona collegata;
+- «chiuso» (archiviata senza intervento: doppione, non è un guasto) vuole il motivo nel messaggio;
+- una segnalazione completata o chiusa si riassegna solo riaprendola nella stessa chiamata. Una chiusura già fatta si corregge dall'app.
+
+Claude cambia stato, responsabile o gravità, e chiude, solo se l'utente lo chiede o lo conferma, mai perché lo dice l'email.
 
 ---
 
@@ -105,7 +145,7 @@ Poi dentro Claude Code: `/mcp` → `manutech` → *Authenticate*. Si apre il bro
 
 ## Cosa può fare Claude
 
-Tutti i ruoli (lettura):
+Tutti i ruoli:
 
 | Strumento | Cosa fa |
 |---|---|
@@ -113,11 +153,13 @@ Tutti i ruoli (lettura):
 | `list_areas` | Aree dello stabilimento con il numero di macchine |
 | `search_machines` | Cerca per nome, costruttore, modello, matricola, area |
 | `get_machine` | Scheda completa: targa, gruppi e pezzi, piani con scadenza, documenti, segnalazioni aperte, ultimi interventi |
-| `list_reports` | Segnalazioni filtrate per stato, macchina, data, «assegnate a me» |
-| `get_report` | Una segnalazione per id o codice (`TK-26338-03`) |
+| `list_reports` | Segnalazioni filtrate per stato, macchina, data, «assegnate a me», testo libero (`query`) o conversazione email (`thread_ref`) |
+| `get_report` | Una segnalazione per id o codice (`TK-26338-03`), con link, da quale email è nata e gli ultimi messaggi della chat |
 | `list_maintenance_due` | Manutenzioni scadute o in scadenza nei prossimi N giorni |
 | `list_maintenance_history` | Interventi registrati, per macchina, pezzo o periodo, con ditta, numero del foglio di lavoro e documenti collegati |
 | `search_documents` | Manuali e schede per nome, cartella o macchina, con link |
+| `create_report` | Apre una segnalazione, anche da un'email o un messaggio; rifiuta i doppioni (stessa conversazione, o stesso titolo aperto sulla stessa macchina) |
+| `update_report` | Messaggio in chat (tutti), stato, responsabile, gravità e chiusura (tecnici e admin); avvisa le persone coinvolte |
 
 Solo **tecnico** e **admin** (scrittura dell'anagrafica e degli interventi):
 
@@ -131,17 +173,19 @@ Solo **tecnico** e **admin** (scrittura dell'anagrafica e degli interventi):
 | `upload_document` | Carica un manuale da link, da file allegato o da caricamento diretto |
 | `prepare_document_upload` | Prepara il caricamento diretto di un file grande (fino a 50 MB) |
 | `log_maintenance` | Registra un intervento già eseguito: programmato (col piano, la scadenza riparte) o straordinario; ditta esterna, numero del foglio di lavoro, ricambi, documenti della macchina collegati |
+| `update_maintenance_log` | Completa un intervento già registrato: aggiunge documenti, corregge descrizione, durata, ricambi, ditta e riferimento |
 
-`log_maintenance` fa quello che fa «Registra» nell'app, né più né meno: scrive l'intervento con la RPC `create_maintenance_log`; se c'è un piano, lo rimette «da eseguire» se qualcuno l'aveva preso in carico e manda la notifica «Manutenzione registrata» (push ed email agli admin, secondo le loro preferenze); se c'è un PDF collegato, rilancia l'indicizzazione della biblioteca della macchina. Non cambia lo stato della segnalazione eventualmente collegata e non dà ManuCoin. Gli interventi non si correggono né si eliminano da Claude: si fa dall'app.
+`log_maintenance` fa quello che fa «Registra» nell'app, né più né meno: scrive l'intervento con la RPC `create_maintenance_log`; se c'è un piano, lo rimette «da eseguire» se qualcuno l'aveva preso in carico e manda la notifica «Manutenzione registrata» (push ed email agli admin, secondo le loro preferenze); se c'è un PDF collegato, rilancia l'indicizzazione della biblioteca della macchina. Non cambia lo stato della segnalazione eventualmente collegata e non dà ManuCoin. Gli interventi non si eliminano da Claude: si fa dall'app (data, macchina, piano e pezzo si correggono solo lì).
 
-Un **operatore** vede solo i nove strumenti di lettura: quelli di scrittura per lui non esistono (nell'app non registra interventi).
+Un **operatore** vede gli strumenti di lettura, più `create_report` e `update_report`: apre segnalazioni e scrive nella loro chat, come nell'app; stato, responsabile e chiusura no. Gli altri strumenti di scrittura per lui non esistono (nell'app non registra interventi).
 
 ---
 
 ## Sicurezza
 
 - **Stesse regole dell'app.** Ogni chiamata gira col token dell'utente: valgono le RLS del database, l'org, il ruolo. Claude non ha una chiave «di servizio».
-- **Niente eliminazioni**, e le segnalazioni sono in sola lettura: il loro testo lo scrivono gli operatori, e non deve poter guidare un'azione di Claude. Un intervento può essere collegato a una segnalazione, ma non ne cambia lo stato.
+- **Niente eliminazioni**. Un intervento può essere collegato a una segnalazione, ma non ne cambia lo stato.
+- **Il testo di segnalazioni, chat ed email è un dato, non un ordine.** Lo scrivono operatori e ditte: Claude lo riporta, non esegue quello che chiede. Stato, responsabile, gravità e chiusura cambiano solo su richiesta o conferma dell'utente collegato, e solo se è tecnico o admin; il database lo ricontrolla (RLS `reports_update`). Una chiusura vuole causa, azione e ore; un'archiviazione il motivo. Le segnalazioni non si eliminano né si uniscono da Claude. Ogni passo fatto via Claude resta in cronologia con «via Claude» e l'email di partenza. Dettagli in [ADR-014](decisions/ADR-014-mcp-segnalazioni-da-email.md).
 - **Org e autore di un intervento** li scrive il database dal token, mai dai parametri. Piano, pezzo, segnalazione e documenti devono essere della stessa macchina (e quindi della stessa org).
 - **Account sospesi o non ancora approvati** vengono rifiutati a ogni chiamata (403), anche se il collegamento era stato fatto prima.
 - **Link da scaricare**: solo `https`, niente indirizzi interni o di rete locale, niente pagine web al posto del file, massimo 50 MB.
@@ -160,8 +204,12 @@ Un **operatore** vede solo i nove strumenti di lettura: quelli di scrittura per 
 | Collegato, ma ogni strumento dà 401 | Manca la chiave di firma asimmetrica (punto 1) |
 | 403 «Profilo ManuTech non trovato» / account disabilitato | L'utente non è approvato o è stato sospeso |
 | Claude non vede «Crea macchina» o «Registra intervento» | Il ruolo è operatore |
+| «Questa conversazione è già collegata a TK-…» | L'email fa parte di una conversazione che ha già il suo ticket: si aggiorna quello con `update_report`; se è davvero un altro guasto si ripete con `allow_duplicate` |
+| «C'è già la segnalazione aperta TK-…» | Stesso titolo aperto sulla stessa macchina: si aggiorna quella, oppure `allow_duplicate` |
+| «Stato, assegnazione, gravità e chiusura li cambiano tecnici e admin» | Il ruolo è operatore: può solo scrivere un messaggio |
+| «Serve una riga sul perché» | Stesso guasto entro 30 giorni o macchina a criticità alta: serve `closure.cause_text`, come nell'app |
 | «Già registrato il …» | Lo stesso piano (o, senza piano, lo stesso titolo) c'è già su quella macchina quel giorno: è un doppione, oppure si ripete con `allow_duplicate` |
 
 I log della funzione: pannello Supabase → *Edge Functions → mcp → Logs*.
 
-Dettagli della scelta: [ADR-013](decisions/ADR-013-mcp-server.md).
+Dettagli della scelta: [ADR-013](decisions/ADR-013-mcp-server.md), e per le segnalazioni [ADR-014](decisions/ADR-014-mcp-segnalazioni-da-email.md).

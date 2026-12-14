@@ -28,6 +28,7 @@ const EVENT_COLORS = {
   closure_note:   '#10b981',
   closure_doc:    '#10b981',
   closure_doc_removed: '#7d8a9c',
+  edited:         '#7d8a9c',
 }
 
 const EVENT_LABELS = {
@@ -44,6 +45,7 @@ const EVENT_LABELS = {
   closure_note:   'Aggiunto alla chiusura',
   closure_doc:    'Documento allegato',
   closure_doc_removed: 'Documento tolto',
+  edited:         'Segnalazione modificata',
 }
 
 // Tipi che possono essere raggruppati quando consecutivi (≥ GROUP_THRESHOLD).
