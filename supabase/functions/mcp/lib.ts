@@ -102,6 +102,58 @@ export function nameplateFromText(
   }
 }
 
+/**
+ * Da dove viene il punto di una macchina sulla mappa impianto: le stesse
+ * chiavi di `MAP_CONF` in src/lib/plantMap/index.js. «confermata» è il punto
+ * visto davanti alla macchina; le altre dicono su cosa si basa la stima.
+ */
+export const MAP_CONFS = ['dwg', 'layout', 'media', 'stimata', 'area', 'confermata'] as const
+export type MapConf = typeof MAP_CONFS[number]
+export const MAP_CONF_LABELS: Record<MapConf, string> = {
+  dwg: 'Dal disegno', layout: 'Dal layout Beertec', media: 'Probabile',
+  stimata: 'Stimata', area: "Riferimento d'area", confermata: 'Confermata',
+}
+
+/**
+ * `machines.map_position` (migration 069) scritto dal server MCP: x e y in
+ * mm nel sistema del disegno DWG (y verso l'alto), arrotondati come fa la
+ * RPC `set_machine_map_position`, con la sua stessa soglia. A differenza
+ * della RPC, che segna sempre «confermata / Posizionata a mano», qui `conf`
+ * e `basis` li dice chi scrive: un punto preso dal layout di progetto resta
+ * «Dal layout Beertec» finché qualcuno non lo conferma in reparto.
+ */
+export function mapPositionFrom(
+  p: { x: number; y: number; conf: MapConf; basis: string },
+  user: { id: string; name: string },
+  now: Date = new Date(),
+): Record<string, unknown> {
+  if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) throw new Error('Servono entrambe le coordinate')
+  if (Math.abs(p.x) > 1_000_000 || Math.abs(p.y) > 1_000_000) throw new Error('Posizione fuori dalla planimetria')
+  if (!MAP_CONFS.includes(p.conf)) throw new Error(`conf non valida: usa ${MAP_CONFS.join(', ')}`)
+  const basis = p.basis.trim()
+  if (!basis) throw new Error('Scrivi in basis da dove viene il punto')
+  return {
+    x: Math.round(p.x), y: Math.round(p.y), conf: p.conf, basis,
+    updated_at: now.toISOString(),
+    updated_by: user.id,
+    updated_by_name: user.name,
+  }
+}
+
+/** Il punto sulla mappa come lo legge Claude in get_machine. */
+export function describeMapPosition(raw: unknown): Record<string, unknown> | null {
+  if (!raw || typeof raw !== 'object') return null
+  const p = raw as Record<string, unknown>
+  const x = Number(p.x), y = Number(p.y)
+  if (p.x == null || p.y == null || !Number.isFinite(x) || !Number.isFinite(y)) return null
+  const conf = (MAP_CONFS as readonly string[]).includes(p.conf as string) ? p.conf as MapConf : 'stimata'
+  return compact({
+    x, y, origine: MAP_CONF_LABELS[conf], conf, base: typeof p.basis === 'string' ? p.basis : null,
+    aggiornata: typeof p.updated_at === 'string' ? p.updated_at.slice(0, 10) : null,
+    da: typeof p.updated_by_name === 'string' ? p.updated_by_name : null,
+  })
+}
+
 /** Tipo di allegato accettato da `add_machine_attachment` dal MIME. */
 export function attachmentType(mime: string, fileName = ''): 'pdf' | 'image' | 'video' | null {
   const m = (mime || '').toLowerCase()
