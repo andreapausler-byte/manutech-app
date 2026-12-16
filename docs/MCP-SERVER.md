@@ -46,6 +46,16 @@ Quando un documento arriva dopo, per esempio la ricevuta della Banca Dati F-GAS,
 
 Con lo stesso strumento si correggono descrizione, durata, ricambi, ditta e riferimento. I documenti si aggiungono soltanto: quelli già collegati si saltano. Data, macchina, piano, pezzo e titolo restano all'app, perché spostano le scadenze dei piani. Nell'app, sull'intervento, la cronologia mostra il prima → dopo, con il nome di chi ha corretto.
 
+### Macchine sulla mappa impianto (v5.54)
+
+Le macchine di una linea nuova sono in anagrafica prima di essere installate. Per vederle sulla mappa si passa a Claude il layout di progetto con la legenda, e gli si chiede di posizionarle. Per ogni macchina Claude chiama `update_machine` con `map_position`, oppure `create_machine` se la macchina va creata:
+
+- `x` e `y` in mm nel disegno DWG dello stabilimento, con y verso l'alto;
+- `conf`, cioè da dove viene il punto: `dwg` (dal disegno), `layout` (dal layout Beertec in progetto), `media` (probabile), `stimata`, `area` (riferimento d'area), `confermata` (vista davanti alla macchina);
+- `basis`, cioè su cosa si basa il punto, es. «Legenda layout Beertec n. 7 – Rinser Filler Capper Seamer».
+
+Un punto preso da un disegno resta con la sua origine, e i punti stimati sulla mappa sono tratteggiati. Diventa «Confermata» quando qualcuno lo sposta o lo conferma dall'app, davanti alla macchina. Claude non deve segnare «confermata» un punto che nessuno ha visto sul posto. `get_machine` mostra il punto in `posizione_mappa`, con l'origine, su cosa si basa, la data e il nome di chi l'ha scritto.
+
 ### Segnalazioni da email e messaggi (v5.53)
 
 Molti guasti si gestiscono per email: la ditta risponde, promette un ricambio, manda una data; in ManuTech intanto non cambia niente e chi lavora sulla macchina non lo sa. Ora basta chiedere a Claude, per esempio «leggi le ultime email di Proservice e aggiorna ManuTech» (con un connettore email collegato, o incollando l'email). Per ogni email Claude:
@@ -152,7 +162,7 @@ Tutti i ruoli:
 | `get_me` | Chi sei, ruolo, cosa puoi fare |
 | `list_areas` | Aree dello stabilimento con il numero di macchine |
 | `search_machines` | Cerca per nome, costruttore, modello, matricola, area |
-| `get_machine` | Scheda completa: targa, gruppi e pezzi, piani con scadenza, documenti, segnalazioni aperte, ultimi interventi |
+| `get_machine` | Scheda completa: targa, posizione sulla mappa, gruppi e pezzi, piani con scadenza, documenti, segnalazioni aperte, ultimi interventi |
 | `list_reports` | Segnalazioni filtrate per stato, macchina, data, «assegnate a me», testo libero (`query`) o conversazione email (`thread_ref`) |
 | `get_report` | Una segnalazione per id o codice (`TK-26338-03`), con link, da quale email è nata e gli ultimi messaggi della chat |
 | `list_maintenance_due` | Manutenzioni scadute o in scadenza nei prossimi N giorni |
@@ -165,8 +175,8 @@ Solo **tecnico** e **admin** (scrittura dell'anagrafica e degli interventi):
 
 | Strumento | Cosa fa |
 |---|---|
-| `create_machine` | Nuova macchina con area, dati e targa; rifiuta un nome già presente |
-| `update_machine` | Corregge dati, area, stato, targa |
+| `create_machine` | Nuova macchina con area, dati, targa e punto sulla mappa; rifiuta un nome già presente |
+| `update_machine` | Corregge dati, area, stato, targa; mette la macchina sulla mappa impianto (`map_position`) |
 | `add_component` | Nuovo gruppo o pezzo (max due livelli); rifiuta i doppioni allo stesso livello |
 | `update_component` | Corregge un gruppo o un pezzo |
 | `create_maintenance_plan` | Nuovo piano «ogni N giorni» su macchina o pezzo |

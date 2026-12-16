@@ -925,3 +925,80 @@ Deno.test('Cercare il ticket di un\'email: per macchina anche quelli col solo no
   const gf3 = (await call(db, 'get_machine', { machine_id: GF3 })).json!()
   assertEquals(gf3.segnalazioni_aperte.map((x: Row) => x.codice), ['TK-26340-01'])
 })
+
+// ── Posizione sulla mappa impianto ─────────────────────────────────────
+// Il caso: le macchine della linea lenta Beertec sono in anagrafica ma non
+// ancora installate. Andrea chiede a Claude di metterle sulla mappa sui
+// punti della legenda del layout Beertec: «Dal layout Beertec», non
+// «Confermata», finché nessuno le vede in reparto.
+
+const FILLER = id('41')
+function mapSeed() {
+  const s = seed() as Record<string, Row[]>
+  s.areas = [{ id: id('31'), name: 'Linea Lenta Beertec', sort_order: 6, org_id: ORG }]
+  s.machines.push({ id: FILLER, name: 'Monoblocco sciacquatrice-riempitrice-tappatrice Anefill', area_id: id('31'), org_id: ORG, attachments: [],
+    map_position: null })
+  return s
+}
+const LEGENDA_7 = { x: 156972.4, y: 108098.6, conf: 'layout', basis: 'Legenda layout Beertec n. 7 – Rinser Filler Capper Seamer' }
+
+Deno.test('update_machine: punto dal layout Beertec, arrotondato, con chi l\'ha scritto; get_machine lo mostra', async () => {
+  const db = new FakeDb(ADMIN, mapSeed())
+  const r = await call(db, 'update_machine', { machine_id: FILLER, map_position: LEGENDA_7 })
+  assert(!r.isError, r.text)
+  assertEquals(r.json!().campi, ['map_position'])
+  const p = db.rows('machines').find(m => m.id === FILLER)!.map_position
+  assertEquals([p.x, p.y, p.conf, p.basis, p.updated_by, p.updated_by_name],
+    [156972, 108099, 'layout', LEGENDA_7.basis, 'u-andrea', 'Andrea'])
+  assertEquals(p.updated_at, NOW.toISOString())
+  const g = (await call(db, 'get_machine', { machine_id: FILLER })).json!()
+  assertEquals(g.posizione_mappa, { x: 156972, y: 108099, origine: 'Dal layout Beertec', conf: 'layout', base: LEGENDA_7.basis,
+    aggiornata: '2026-12-09', da: 'Andrea' })
+  // Senza punto la scheda non ha il campo.
+  assertEquals((await call(db, 'get_machine', { machine_id: GF1 })).json!().posizione_mappa, undefined)
+})
+
+Deno.test('update_machine: punto fuori planimetria o conf sconosciuta rifiutati, macchina intatta', async () => {
+  const db = new FakeDb(ADMIN, mapSeed())
+  const far = await call(db, 'update_machine', { machine_id: FILLER, map_position: { ...LEGENDA_7, x: 2_000_000 } })
+  assert(far.isError)
+  assertStringIncludes(far.text, 'fuori dalla planimetria')
+  const bad = await call(db, 'update_machine', { machine_id: FILLER, map_position: { ...LEGENDA_7, conf: 'sicura' } })
+  assert(bad.isError)
+  const noBasis = await call(db, 'update_machine', { machine_id: FILLER, map_position: { x: 1, y: 2, conf: 'stimata' } })
+  assert(noBasis.isError)
+  assertEquals(db.rows('machines').find(m => m.id === FILLER)!.map_position, null)
+  assertEquals(db.updates.length, 0)
+})
+
+Deno.test('update_machine: il punto sostituisce quello di prima, gli altri campi restano', async () => {
+  const db = new FakeDb(ADMIN, mapSeed())
+  await call(db, 'update_machine', { machine_id: FILLER, map_position: LEGENDA_7, manufacturer: 'Anefill' })
+  const moved = await call(db, 'update_machine', { machine_id: FILLER,
+    map_position: { x: 157000, y: 108100, conf: 'confermata', basis: 'Vista in reparto il giorno del collaudo' } })
+  assert(!moved.isError, moved.text)
+  const m = db.rows('machines').find(x => x.id === FILLER)!
+  assertEquals([m.map_position.x, m.map_position.conf, m.manufacturer], [157000, 'confermata', 'Anefill'])
+})
+
+Deno.test('create_machine: con map_position nasce già sulla mappa', async () => {
+  const db = new FakeDb(ADMIN, mapSeed())
+  const r = await call(db, 'create_machine', { name: 'Avvolgipallet Atlanta', area: 'Linea Lenta Beertec', manufacturer: 'Atlanta',
+    map_position: { x: 161800, y: 88260, conf: 'layout', basis: 'Legenda layout Beertec n. 32 – Manual Pallet Wrapper' } })
+  assert(!r.isError, r.text)
+  const m = db.rows('machines').find(x => x.name === 'Avvolgipallet Atlanta')!
+  assertEquals([m.map_position.x, m.map_position.y, m.map_position.conf], [161800, 88260, 'layout'])
+  // Senza punto, come prima: la colonna non viene scritta.
+  await call(db, 'create_machine', { name: 'Palletizzatore Anefill', area: 'Linea Lenta Beertec' })
+  assert(!('map_position' in db.rows('machines').find(x => x.name === 'Palletizzatore Anefill')!))
+})
+
+Deno.test('tools/list: map_position in create_machine e update_machine', async () => {
+  const db = new FakeDb(ADMIN, mapSeed())
+  const r = await call(db, 'tools/list', {})
+  const tools = r.msg.result.tools as { name: string; inputSchema: Row }[]
+  for (const name of ['create_machine', 'update_machine']) {
+    const props = tools.find(t => t.name === name)!.inputSchema.properties
+    assertEquals(props.map_position.properties.conf.enum, ['dwg', 'layout', 'media', 'stimata', 'area', 'confermata'])
+  }
+})

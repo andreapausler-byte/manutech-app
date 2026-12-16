@@ -6,6 +6,18 @@ Il formato segue [Keep a Changelog](https://keepachangelog.com/it/1.1.0/) e il v
 
 ---
 
+## [Unreleased] — v5.54 — MCP: macchine sulla mappa impianto
+
+Nessuna migration: usa la colonna `machines.map_position` della 069. Cambia solo la Edge Function `mcp`: la pubblica il merge su `master`.
+
+### Added
+- **MCP: `map_position` in `create_machine` e `update_machine`.** Da Claude si mette una macchina sulla mappa impianto. Il caso tipico: le macchine della linea lenta sono già in anagrafica ma non ancora installate, e si posizionano sui punti della legenda del layout Beertec.
+  - x e y in mm nel disegno DWG dello stabilimento, con y verso l'alto. Si arrotondano al mm, con la stessa soglia della RPC `set_machine_map_position`: un punto oltre 1.000 m è fuori dalla planimetria e viene rifiutato.
+  - `conf` dice da dove viene il punto: le stesse sei voci della mappa dell'app (`dwg`, `layout`, `media`, `stimata`, `area`, `confermata`). `basis` dice su cosa si basa (es. «Legenda layout Beertec n. 7 – Rinser Filler Capper Seamer») ed è obbligatorio. Un punto preso dal layout resta «Dal layout Beertec» finché qualcuno non lo conferma davanti alla macchina. Dall'app invece la RPC segna sempre «Confermata».
+  - Il punto nuovo sostituisce quello che c'era. Si salva anche chi l'ha scritto e quando, come fa l'app. Un punto non valido non cambia niente della macchina.
+  - Scrivono tecnici e admin, come per gli altri campi della macchina.
+- MCP: `get_machine` dà `posizione_mappa` (coordinate, origine del punto, su cosa si basa, quando e da chi). Il punto si legge come lo legge la mappa dell'app (`machineMapPosition`): una `conf` sconosciuta vale «Stimata».
+
 ## [Unreleased] — v5.53 — MCP: segnalazioni da email e messaggi
 
 Nessuna migration. Cambiano la Edge Function `mcp` (la pubblica il merge su `master`) e un'etichetta della cronologia nell'app. Scelte in [ADR-014](docs/decisions/ADR-014-mcp-segnalazioni-da-email.md).

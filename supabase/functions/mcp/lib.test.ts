@@ -4,7 +4,7 @@ import {
   attachmentType, chatMessageText, checkDownloadUrl, cleanOrigin, closureAnalysisReason, closureSummary,
   componentTree, describeLogMedia, describeLogUpdate, directDownloadUrl, emailsIn, findRepeatedFailure,
   involvedPeople, originLabel, originShort, resolveAssignee, romeDateTime, senderName,
-  findDuplicateLog, formatMinutes, logDocuments,
+  describeMapPosition, findDuplicateLog, formatMinutes, logDocuments, mapPositionFrom,
   logMediaFromDocuments, nameplateFromText, parsePerformedAt, planDue, romeDate, romeDayBounds, romeTime,
   safeFileName, sanitizeSearch,
 } from './lib.ts'
@@ -301,4 +301,27 @@ Deno.test('Chiusura: la riga sul perché per lo stesso guasto entro 30 giorni o 
   assertEquals(closureAnalysisReason({ criticality: 'alta' }), 'la macchina è a criticità alta')
   assertEquals(closureAnalysisReason({ criticality: 'media' }), null)
   assertEquals(closureSummary({ cause_code: 'elettrico', action_code: 'ripristinato', hours: 0.5 }), 'Elettrico / sensore · Ripristinato · 0.5h')
+})
+
+Deno.test('mapPositionFrom: mm arrotondati, soglia della RPC 069, conf e basis di chi scrive', () => {
+  const now = new Date('2026-12-16T10:30:00Z')
+  const me = { id: 'u-andrea', name: 'Andrea' }
+  assertEquals(mapPositionFrom({ x: 153935.6, y: 107705.2, conf: 'layout', basis: ' Legenda n. 20 ' }, me, now), {
+    x: 153936, y: 107705, conf: 'layout', basis: 'Legenda n. 20',
+    updated_at: '2026-12-16T10:30:00.000Z', updated_by: 'u-andrea', updated_by_name: 'Andrea',
+  })
+  assertThrows(() => mapPositionFrom({ x: 1_000_001, y: 0, conf: 'dwg', basis: 'x' }, me), Error, 'fuori dalla planimetria')
+  assertThrows(() => mapPositionFrom({ x: NaN, y: 0, conf: 'dwg', basis: 'x' }, me), Error, 'coordinate')
+  assertThrows(() => mapPositionFrom({ x: 1, y: 1, conf: 'dwg', basis: '   ' }, me), Error, 'basis')
+  assertThrows(() => mapPositionFrom({ x: 1, y: 1, conf: 'sicura' as never, basis: 'x' }, me), Error, 'conf')
+})
+
+Deno.test('describeMapPosition: come la legge machineMapPosition dell\'app', () => {
+  assertEquals(describeMapPosition(null), null)
+  assertEquals(describeMapPosition({ conf: 'dwg' }), null)
+  // conf sconosciuta: «stimata», come nell'app.
+  assertEquals(describeMapPosition({ x: '168326', y: 108510, conf: 'boh', basis: 'Posizionata a mano sulla mappa',
+    updated_at: '2026-12-16T10:08:24.860999+00:00', updated_by_name: 'Andrea' }), {
+    x: 168326, y: 108510, origine: 'Stimata', conf: 'stimata', base: 'Posizionata a mano sulla mappa', aggiornata: '2026-12-16', da: 'Andrea',
+  })
 })

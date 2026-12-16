@@ -26,12 +26,12 @@ import { McpServer } from 'npm:@modelcontextprotocol/server@2.4.0'
 import { z } from 'npm:zod@4.3.6'
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2.98.0'
 import {
-  ACTION_CODES, CAUSE_CODES, CLOSURE_ACTIONS, CLOSURE_CAUSES, DOC_CATEGORIES, DOC_CATEGORY_IDS, OPEN_STATUSES,
+  ACTION_CODES, CAUSE_CODES, CLOSURE_ACTIONS, CLOSURE_CAUSES, DOC_CATEGORIES, DOC_CATEGORY_IDS, MAP_CONFS, OPEN_STATUSES,
   ORIGIN_CHANNEL_IDS, REPEAT_WINDOW_DAYS, REPORT_SEVERITIES, REPORT_STATUSES, REPORT_TYPES, STATUS_LABELS,
   TERMINAL_STATUSES,
   attachmentType, chatMessageText, checkDownloadUrl, cleanOrigin, clip, closureAnalysisReason, closureSummary,
-  compact, componentTree, describeLogUpdate, directDownloadUrl, findDuplicateLog, findRepeatedFailure,
-  involvedPeople, isPdfMedia, isUuid, italianDate, logDocuments, logMediaFromDocuments, nameplateFromText,
+  compact, componentTree, describeLogUpdate, describeMapPosition, directDownloadUrl, findDuplicateLog, findRepeatedFailure,
+  involvedPeople, isPdfMedia, isUuid, italianDate, logDocuments, logMediaFromDocuments, mapPositionFrom, nameplateFromText,
   normTitle, originLabel, originShort, parsePerformedAt, planDue, resolveAssignee, romeDate, romeDateTime,
   romeDayBounds, safeFileName, sanitizeSearch, storedOrigin,
   type Origin, type OrgUser,
@@ -58,6 +58,7 @@ const INSTRUCTIONS = `ManuTech è il gestionale di manutenzione di uno stabilime
 Modello dei dati:
 - Macchina (macchinario) in un'area dello stabilimento; dentro, «gruppi» e «pezzi» su due livelli al massimo (Imbottigliatrice → Riempitrice → Valvola). Un pezzo dentro un pezzo non è ammesso.
 - Dati di targa: testo libero, una voce per riga o separate da «·» (es. «Matricola FO 118501 · 400 V 3N-PE 50 Hz · 18 kW»).
+- Posizione sulla mappa impianto (map_position in create_machine e update_machine, posizione_mappa in get_machine): x e y in mm nel disegno DWG dello stabilimento, y verso l'alto. conf dice da dove viene il punto: dwg (dal disegno), layout (dal layout Beertec in progetto), media (probabile), stimata, area (riferimento d'area), confermata (vista davanti alla macchina, di solito dall'app). In basis scrivi su cosa si basa, es. «Legenda layout Beertec n. 7 – Rinser Filler Capper Seamer». Non segnare confermata un punto che nessuno ha visto sul posto.
 - Documenti in cartelle: ${Object.entries(DOC_CATEGORIES).map(([k, v]) => `${k} (${v})`).join(', ')}.
 - Piani di manutenzione: un'attività ogni N giorni su una macchina o un pezzo. Scadenza = ultimo intervento registrato (o creazione) + N giorni.
 - Interventi eseguiti (storico): si registrano con log_maintenance, programmati (con plan_id: la scadenza del piano riparte da quel giorno) o straordinari (senza piano). Si registra solo quello che è già stato fatto: niente date future; una data senza ora vale mezzogiorno, ora italiana.
@@ -277,6 +278,7 @@ export function buildServer(
       descrizione: clip(m.description, 600), note: clip(m.notes, 600),
       istruzioni_uso: clip(m.usage_instructions, 1500), istruzioni_manutenzione: clip(m.maintenance_instructions, 1500),
       dati_di_targa: np ? compact({ testo: np.text, campi: np.fields, foto: np.photo_url }) : null,
+      posizione_mappa: describeMapPosition(m.map_position),
       da_rivedere: m.reviewed_at ? null : `creata da ${m.created_by_name || 'un tecnico'}, l'admin non l'ha ancora rivista`,
       gruppi_e_pezzi: componentTree((comps.data || []).map(c => compact({
         id: c.id, parent_id: c.parent_id, name: c.name, tipo: c.type, costruttore: c.manufacturer, modello: c.model,
@@ -919,6 +921,15 @@ export function buildServer(
     usage_instructions: z.string().max(20000).optional().describe("Istruzioni d'uso: avvio, arresto, funzionamento"),
     maintenance_instructions: z.string().max(20000).optional().describe('Istruzioni di manutenzione'),
     nameplate_text: z.string().max(4000).optional().describe('Dati di targa, una voce per riga'),
+    // machines.map_position (migration 069). Lo stesso campo che la mappa
+    // dell'app scrive con set_machine_map_position, ma con conf e basis di
+    // chi scrive: per i punti presi da un disegno o da un layout di progetto.
+    map_position: z.object({
+      x: z.number().describe('mm, ascissa nel disegno DWG dello stabilimento'),
+      y: z.number().describe("mm, ordinata nel disegno DWG (verso l'alto)"),
+      conf: z.enum(MAP_CONFS).describe("Da dove viene il punto: dwg = dal disegno, layout = dal layout Beertec in progetto, media = probabile, stimata, area = riferimento d'area, confermata = vista davanti alla macchina"),
+      basis: z.string().min(3).max(300).describe('Su cosa si basa, es. «Legenda layout Beertec n. 7 – Rinser Filler Capper Seamer»'),
+    }).optional().describe('Punto della macchina sulla mappa impianto; sostituisce quello che c\'è'),
   }
 
   server.registerTool('create_machine', {
@@ -946,6 +957,7 @@ export function buildServer(
       description: a.description, notes: a.notes, criticality: a.criticality,
       usage_instructions: a.usage_instructions, maintenance_instructions: a.maintenance_instructions,
       nameplate: a.nameplate_text ? nameplateFromText(null, a.nameplate_text, me) : null,
+      map_position: a.map_position ? mapPositionFrom(a.map_position, me, clock()) : null,
     })
     const { data, error } = await supabase.from('machines').insert({ ...row, attachments: [] }).select('id, name, reviewed_at').single()
     if (error) fail(error, 'Creazione macchina')
@@ -958,7 +970,7 @@ export function buildServer(
 
   server.registerTool('update_machine', {
     title: 'Aggiorna macchina',
-    description: 'Update fields of a machine. Only the fields you pass change. nameplate_text replaces the nameplate text (photo kept).',
+    description: 'Update fields of a machine. Only the fields you pass change. nameplate_text replaces the nameplate text (photo kept). map_position places the machine on the plant map (mm in the DWG drawing, with conf and basis saying where the point comes from).',
     inputSchema: z.object({
       machine_id: z.string(),
       name: z.string().min(2).max(200).optional(),
@@ -967,8 +979,10 @@ export function buildServer(
       ...machineFields,
     }),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
-  }, async ({ machine_id, area, nameplate_text, ...rest }) => {
+  }, async ({ machine_id, area, nameplate_text, map_position, ...rest }) => {
     requireWrite()
+    // Prima del database: un punto fuori planimetria non tocca niente.
+    const position = map_position ? mapPositionFrom(map_position, me, clock()) : null
     const m = await getMachineRow(machine_id)
     const updates: Record<string, unknown> = compact(rest as Record<string, unknown>)
     if (area) {
@@ -979,6 +993,7 @@ export function buildServer(
       if (!m.department || m.department === (old as any)?.name) updates.department = ar!.name
     }
     if (nameplate_text !== undefined) updates.nameplate = nameplateFromText(m.nameplate as any, nameplate_text, me)
+    if (position) updates.map_position = position
     if (!Object.keys(updates).length) throw new Error('Niente da aggiornare')
     updates.updated_at = new Date().toISOString()
     const { data, error } = await supabase.from('machines').update(updates).eq('id', machine_id).select('id, name').maybeSingle()
